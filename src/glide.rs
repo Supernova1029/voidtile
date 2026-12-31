@@ -122,21 +122,21 @@ impl Manager {
         if edges.iter().any(|edge| !(0..=scaled(40)).contains(edge)) {
             outer = seen; // measured at different moments, so it says nothing
         }
-        let sent = t.sent.get();
-        if seen == place && (sent == place || sent.is_empty()) {
-            return;
-        }
-        t.sent.set(place);
-        mark(&t.sent_at);
         let want = Rect::new(
             place.left + outer.left - seen.left,
             place.top + outer.top - seen.top,
             place.right + outer.right - seen.right,
             place.bottom + outer.bottom - seen.bottom,
         );
-        if !t.gliding() && !self.live.get() {
-            self.gave(t, want); // not each step on the way
+        if !self.live.get() && (!t.gliding() || place == t.slot.get()) {
+            self.gave(t, want); // not each step on the way, but always the last one
         }
+        let sent = t.sent.get();
+        if seen == place && (sent == place || sent.is_empty()) {
+            return;
+        }
+        t.sent.set(place);
+        mark(&t.sent_at);
         let done = call!(SetWindowPos, t.window, 0, want.left, want.top, want.width(), want.height(), POS_NO_ORDER | POS_NO_ACTIVATE | POS_ASYNC);
         if !is_done(done) {
             let problem = last_error();

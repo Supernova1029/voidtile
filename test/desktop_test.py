@@ -324,9 +324,21 @@ def test_fresh():
     time.sleep(1)
     front("K")
     time.sleep(0.4)
+    ours = outer(all_["K"])
     key("togglefloating")
     check("and comes back within it", wait(lambda: (lambda r: r[2] - r[0] == 1400 and r[3] - r[1] == 600 and r[0] >= -10 and r[2] <= 1610)(outer(all_["K"]))), outer(all_["K"]))
     user.PostMessageW(all_["K"], 0x10, 0, 0)
+    time.sleep(0.6)
+    size = (ours[2] - ours[0], ours[3] - ours[1])
+    opened.append(start(python, late, "FWTEST L", 0.1, 5, "busy", str(size)))  # the size of its tile, but somewhere else
+    check("one that saved the size of its tile gets a place", wait(lambda: "L" in windows() and user.IsWindowVisible(windows()["L"]), 8))
+    all_["L"] = windows()["L"]
+    time.sleep(1)
+    front("L")
+    time.sleep(0.4)
+    key("togglefloating")
+    check("and then a size that makes sense", wait(lambda: outer(all_["L"])[2] - outer(all_["L"])[0] == 1120), (size, outer(all_["L"])))
+    user.PostMessageW(all_["L"], 0x10, 0, 0)
     time.sleep(0.6)
     front("D")
     time.sleep(0.6)
@@ -1079,6 +1091,14 @@ def test_glide():
     time.sleep(0.15)
     key("movewindow, r")  # another wish while it is on its way
     check("it can turn around on its way", wait(lambda: apart() and places()[left][0] == 804), places())
+    # Programs save where they were, so voidtile has to know that it was its own idea.
+    time.sleep(0.4)
+    ends = {n: list(outer(h)) for n, h in all_.items()}
+    user.PostMessageW(main(), 0x8003, 0, 0)
+    wait(lambda: not user.IsWindow(main()))
+    known = [place for one in json.loads(pathlib.Path(str(state) + ".places").read_text(encoding="utf-8")).values() for place in one]
+    check("it remembers where windows went, also after gliding", all(end in known for end in ends.values()), (ends, known))
+    run()
     write(settings_text.replace("    enabled = true ", "    enabled = false "))
     time.sleep(0.8)
     path = watch("movewindow, l")

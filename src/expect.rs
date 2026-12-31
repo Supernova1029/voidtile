@@ -154,7 +154,10 @@ impl Manager {
         let screen = about_monitor(monitor_of(t.window));
         let work = screen.work;
         let mut odd = at.width() < scaled(c.least_wide) || at.height() < scaled(c.least_high);
-        odd |= self.given.borrow().get(&name).is_some_and(|list| list.contains(at));
+        // Programs save the size that we gave them. Some, such as Notepad, open a bit
+        // further along each time, so only the size counts.
+        let size = |r: &Rect| (r.width(), r.height());
+        odd |= self.given.borrow().get(&name).is_some_and(|list| list.iter().any(|one| size(one) == size(at)));
         if name.ends_with("|CabinetWClass") {
             // Folders may remember a place from long ago.
             odd |= at.width() < work.width() / 2 || at.height() < work.height() / 2;
