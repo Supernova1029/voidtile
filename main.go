@@ -332,7 +332,7 @@ func (p *program) apply() {
 	}
 	theShell.build(c)
 	for _, old := range open {
-		if one := theShell.show(old.conf.name, old.hovered, old.near, old.focus); one != nil {
+		if one := theShell.showAt(old.conf.name, old.hovered, old.near, old.focus, old.elsewhere()); one != nil {
 			one.tab, one.query, one.chosen, one.before, one.depth = min(old.tab, max(0, len(one.conf.tabs)-1)), old.query, old.chosen, old.before, 1
 			one.until = old.until
 			one.move(1)

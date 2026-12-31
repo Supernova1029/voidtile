@@ -1142,6 +1142,7 @@ def test_shell():
     check("it slides to the edge", wait(lambda: outer(panel("dashboard"))[1] == 10), outer(panel("dashboard")))
     time.sleep(0.5)
     dark = screen("shell-2.png")
+    by_key = outer(panel("dashboard"))
     user.PostMessageW(panel("dashboard"), 0x0100, 0x27, 0)
     time.sleep(0.4)
     screen("shell-3.png")
@@ -1207,8 +1208,19 @@ def test_shell():
     check("which opens the panel", wait(lambda: panel("dashboard")))
     time.sleep(0.8)
     check("it stays while the mouse is there", panel("dashboard"))
+    check("and it comes from the top, not from the bar", outer(panel("dashboard")) == by_key, (outer(panel("dashboard")), by_key))
     mouse(800, 700)
     check("and closes when the mouse goes", wait(lambda: not panel("dashboard")))
+    for y in range(outer(bar())[3] - 20, 400, -12):  # over the bar, up to the date
+        mouse(20, y)
+        user.PostMessageW(bar(), 0x0200, 0, y << 16 | 20)
+        time.sleep(0.05)
+        if panel("calendar"):
+            break
+    time.sleep(0.8)
+    check("what belongs to the bar comes from the bar", panel("calendar") and outer(panel("calendar"))[0] < 60 and outer(panel("calendar"))[1] > 100, panel("calendar") and outer(panel("calendar")))
+    mouse(800, 700)
+    wait(lambda: not panel("calendar"))
 
     fill("A", True)
     key("panel, dashboard")

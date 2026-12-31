@@ -309,7 +309,7 @@ func (b *bar) over(x, y int32) {
 	call(pTrackMouse, ptr(&track))
 	if name != "" && !b.below {
 		place := outerRect(b.window)
-		theShell.show(name, true, rect{at.left + place.left, at.top + place.top, at.right + place.left, at.bottom + place.top}, false)
+		theShell.showAt(name, true, rect{at.left + place.left, at.top + place.top, at.right + place.left, at.bottom + place.top}, false, app.config.position)
 	}
 }
 

@@ -205,8 +205,14 @@ func (s *shell) toggle(name string) {
 	s.show(name, false, rect{}, true)
 }
 
-// show opens a panel. near is the item on the bar that it belongs to.
+// show opens a panel. near is where the mouse is: an item on the bar, or the
+// edge of the screen.
 func (s *shell) show(name string, hovered bool, near rect, focus bool) *panel {
+	return s.showAt(name, hovered, near, focus, "")
+}
+
+// showAt is that for one that comes out of another edge than its own.
+func (s *shell) showAt(name string, hovered bool, near rect, focus bool, edge string) *panel {
 	conf := app.config.panels[name]
 	if conf == nil {
 		return nil
@@ -230,8 +236,8 @@ func (s *shell) show(name string, hovered bool, near rect, focus bool) *panel {
 		}
 	}
 	p := &panel{conf: conf, config: app.config, edge: conf.edge, hovered: hovered, near: near, round: scaled(conf.round), mouse: point{-1, -1}}
-	if !near.empty() && app.config.bar == "own" {
-		p.edge = app.config.position
+	if edge != "" {
+		p.edge = edge
 	}
 	p.pen = &pen{conf: p.config, m: app.manager, panel: p}
 	s.open[name] = p
@@ -269,6 +275,14 @@ func (s *shell) show(name string, hovered bool, near rect, focus bool) *panel {
 		call(pSetTimer, p.window, panelRefresh, 1000, 0)
 	}
 	return p
+}
+
+// elsewhere names the edge that it came out of, if that isn't its own.
+func (p *panel) elsewhere() string {
+	if p.edge != p.conf.edge {
+		return p.edge
+	}
+	return ""
 }
 
 func (s *shell) dimProc(window uintptr, id uint32, w, l uintptr) uintptr {
