@@ -116,7 +116,11 @@ func main() {
 	debug.SetGCPercent(25)
 	debug.SetMemoryLimit(48 << 20) // near it, all the time goes into cleaning up
 	call(pSetProcessDpi, num(-4))
-	_, _, problem := pCreateMutex.Call(0, 0, wide(`Local\voidtile`))
+	name := `Local\voidtile`
+	if pretend.on {
+		name += " test" // so that the real one can start while the tests run
+	}
+	_, _, problem := pCreateMutex.Call(0, 0, wide(name))
 	if problem == syscall.ERROR_ALREADY_EXISTS && os.Getenv("VOIDTILE_ONLY") == "" {
 		return
 	}
@@ -739,7 +743,7 @@ func (p *program) handle(window uintptr, id uint32, w, l uintptr) uintptr {
 		debug.FreeOSMemory()
 		return 0
 	case msgReport:
-		if pretend.on {
+		if os.Getenv("VOIDTILE_STATE") != "" {
 			p.manager.report()
 		}
 		return 0

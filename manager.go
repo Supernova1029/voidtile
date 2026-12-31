@@ -1256,8 +1256,8 @@ func (m *manager) do(action, more string) {
 func (m *manager) report() {
 	text := fmt.Sprintf("workspace %d, special %d, sliding %v, pending %d, dragging %v, refused %v, volume %.2f , light %.2f \n", m.workspace, m.special, m.slide != nil, m.pending, m.dragging, m.refused, pretendSound.level, brightness().part)
 	for _, t := range m.tiles {
-		text += fmt.Sprintf("%s: workspace %d slot %v at %v floating %v waiting %v big %v whole %v pinned %v full %v used %d misses %d coming %d least %v front %v\n",
-			t.title, t.workspace, t.slot, seenRect(t.window), t.floating, t.waiting, t.big, t.whole, t.pinned, t.full(), t.used, t.misses, t.coming, t.least, t.window == inFront())
+		text += fmt.Sprintf("%s: workspace %d slot %v at %v floating %v fixed %v waiting %v big %v whole %v pinned %v full %v used %d misses %d coming %d least %v front %v\n",
+			t.title, t.workspace, t.slot, seenRect(t.window), t.floating, t.fixed, t.waiting, t.big, t.whole, t.pinned, t.full(), t.used, t.misses, t.coming, t.least, t.window == inFront())
 	}
 	os.WriteFile(stateFile()+".txt", []byte(text), 0o644)
 }
