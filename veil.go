@@ -3,6 +3,7 @@ package main
 import (
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -53,11 +54,10 @@ func watchNew(main uintptr) {
 				return 0 // it is there already
 			}
 			veiled.Store(window, true)
-			if setCloaked(&views, window, true) {
-				call(pPostMessage, main, msgVeil, window, 0)
-			} else {
-				veiled.Delete(window)
-			}
+			// Also if that says no: it may have worked, and then someone has to
+			// show the window again.
+			setCloaked(&views, window, true)
+			call(pPostMessage, main, msgVeil, window, 0)
 			return 0
 		})
 		call(pSetWinEventHook, eventShow, eventShow, 0, proc, 0, 0, 2)
@@ -72,43 +72,85 @@ func watchNew(main uintptr) {
 type cloaking struct {
 	window uintptr
 	on     bool
+	turn   int64 // a later wish for the same window undoes this one
+	tries  int
 	done   chan bool
 }
 
-var cloaker struct {
-	once sync.Once
-	work chan cloaking
+// cloaks does the work of cloak. The functions are here so that a test can
+// pretend that Windows is slow.
+type cloaks struct {
+	once  sync.Once
+	work  chan cloaking
+	turns atomic.Int64
+	last  sync.Map // the latest turn of each window
+	set   func(views *object, window uintptr, on bool) bool
+	who   func(window uintptr) uint32
+	there func(window uintptr) bool
 }
+
+var cloaker = cloaks{set: setCloaked, who: cloakOf, there: func(window uintptr) bool { return isTrue(pIsWindow, window) }}
 
 // cloak hides a window or shows it again, on a thread of its own: the desktop of
 // Windows does the work, and it may be busy.
-func cloak(window uintptr, on bool) chan bool {
-	cloaker.once.Do(func() {
-		cloaker.work = make(chan cloaking, 64)
+func cloak(window uintptr, on bool) chan bool { return cloaker.ask(window, on) }
+
+func (c *cloaks) ask(window uintptr, on bool) chan bool {
+	c.once.Do(func() {
+		c.work = make(chan cloaking, 64)
 		go func() {
 			runtime.LockOSThread()
 			call(pCoInit, 0, 0)
 			var views object
-			for one := range cloaker.work {
-				done := setCloaked(&views, one.window, one.on)
-				for i := 0; !one.on && !pretend.on && i < 50 && isTrue(pIsWindow, one.window) && cloakOf(one.window) == 2; i++ {
-					time.Sleep(20 * time.Millisecond) // it must never stay hidden
-					done = setCloaked(&views, one.window, false)
-				}
-				if !one.on {
-					veiled.Delete(one.window) // not before, or it would count as hidden
-				}
-				one.done <- done
+			for one := range c.work {
+				c.do(&views, one)
 			}
 		}()
 	})
-	one := cloaking{window, on, make(chan bool, 1)}
-	select {
-	case cloaker.work <- one:
-	default:
-		one.done <- false
-	}
+	one := cloaking{window: window, on: on, turn: c.turns.Add(1), done: make(chan bool, 1)}
+	c.last.Store(window, one.turn)
+	c.queue(one)
 	return one.done
+}
+
+func (c *cloaks) busy() (some bool) {
+	c.last.Range(func(any, any) bool { some = true; return false })
+	return some
+}
+
+func (c *cloaks) queue(one cloaking) {
+	select {
+	case c.work <- one:
+	default:
+		go func() { c.work <- one }() // it is full, but none may get lost
+	}
+}
+
+func (c *cloaks) do(views *object, one cloaking) {
+	if turn, _ := c.last.Load(one.window); turn != one.turn {
+		one.done <- false
+		return
+	}
+	done := c.set(views, one.window, one.on)
+	if one.on {
+		one.done <- done
+		return
+	}
+	// It must never stay hidden. A busy desktop needs longer, and meanwhile the
+	// others have their turn.
+	if c.there(one.window) && c.who(one.window) == 2 {
+		wait := 20 * time.Millisecond
+		if one.tries++; one.tries > 100 {
+			wait = time.Second
+		}
+		if one.tries < 400 {
+			time.AfterFunc(wait, func() { c.queue(one) })
+			return
+		}
+	}
+	veiled.Delete(one.window) // not before, or it would count as hidden
+	c.last.Delete(one.window)
+	one.done <- done
 }
 
 func setCloaked(views *object, window uintptr, on bool) bool {
@@ -240,9 +282,10 @@ func (m *manager) unveil(window uintptr) chan bool {
 // unveilAll is for the end.
 func (m *manager) unveilAll() {
 	for window := range m.veils {
-		select {
-		case <-m.unveil(window):
-		case <-time.After(500 * time.Millisecond):
-		}
+		m.unveil(window)
+	}
+	// Some may still be on their way from before.
+	for end := time.Now().Add(4 * time.Second); time.Now().Before(end) && cloaker.busy(); {
+		time.Sleep(5 * time.Millisecond)
 	}
 }

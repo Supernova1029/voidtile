@@ -80,7 +80,7 @@ func putBack() bool {
 		if window := uintptr(one); isTrue(pIsWindow, window) && hiddenBySystem(window) {
 			select {
 			case <-cloak(window, false):
-			case <-time.After(time.Second):
+			case <-time.After(5 * time.Second):
 			}
 		}
 	}

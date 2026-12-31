@@ -298,9 +298,10 @@ func (m *manager) save() {
 	for _, one := range m.first {
 		s.Windows = append(s.Windows, one)
 	}
-	for window := range m.veils {
-		s.Veiled = append(s.Veiled, uint64(window))
-	}
+	veiled.Range(func(window, _ any) bool { // also those that are about to be shown
+		s.Veiled = append(s.Veiled, uint64(window.(uintptr)))
+		return true
+	})
 	s.write()
 }
 
