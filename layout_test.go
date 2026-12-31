@@ -82,3 +82,17 @@ func TestNeighbour(t *testing.T) {
 		}
 	}
 }
+
+func TestWithin(t *testing.T) {
+	area := rect{0, 0, 1600, 852}
+	for _, one := range [][2]rect{
+		{{100, 100, 500, 400}, {100, 100, 500, 400}},
+		{{792, 462, 1691, 988}, {701, 326, 1600, 852}},
+		{{-50, -20, 350, 280}, {0, 0, 400, 300}},
+		{{-100, 50, 1900, 950}, {0, 0, 1600, 852}},
+	} {
+		if got := one[0].within(area); got != one[1] {
+			t.Errorf("%v became %v and not %v", one[0], got, one[1])
+		}
+	}
+}

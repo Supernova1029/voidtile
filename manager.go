@@ -692,7 +692,7 @@ func (m *manager) ask(t *tile, how uintptr) {
 		return
 	}
 	t.wish, t.wished = how, time.Now()
-	if _, _, problem := pShowWindowAsync.Call(t.window, how); problem == accessDenied {
+	if done, _, problem := pShowWindowAsync.Call(t.window, how); done == 0 && problem == accessDenied {
 		t.fixed = true // it runs as administrator, and then we may not touch it
 	}
 }

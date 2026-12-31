@@ -172,7 +172,8 @@ func (m *manager) origin(window uintptr) (placement, rect, bool) {
 // natural gives a window a size of its own, for when it is no longer tiled. What
 // it had can be nonsense: some programs begin as a strip, and only then think of
 // their size. Others begin with the size of their last window, and that was a
-// place of ours. No others are changed.
+// place of ours. And one that hangs over the edge of the screen moves inside. No
+// others are changed.
 func (m *manager) natural(t *tile, before *placement, at *rect) {
 	if before.Show != 1 || t.floating {
 		return
@@ -182,22 +183,36 @@ func (m *manager) natural(t *tile, before *placement, at *rect) {
 	for _, one := range m.given[name] {
 		odd = odd || one == *at
 	}
-	if screen := aboutMonitor(monitorOf(t.window)).work; strings.HasSuffix(name, "|CabinetWClass") {
-		// Folders may remember a place from long ago.
-		odd = odd || at.width() < screen.width()/2 || at.height() < screen.height()/2
-	}
-	if !odd {
-		return
-	}
 	screen := aboutMonitor(monitorOf(t.window))
-	wide, high := screen.work.width()*7/10, screen.work.height()*3/4
-	x := screen.work.left + (screen.work.width()-wide)/2 + scaled(24)*int32(m.odd%4)
-	y := screen.work.top + (screen.work.height()-high)/2 + scaled(24)*int32(m.odd%4)
-	m.odd++
-	*at = rect{x, y, x + wide, y + high}
+	work := screen.work
+	if strings.HasSuffix(name, "|CabinetWClass") {
+		// Folders may remember a place from long ago.
+		odd = odd || at.width() < work.width()/2 || at.height() < work.height()/2
+	}
+	if odd {
+		wide, high := work.width()*7/10, work.height()*3/4
+		x := work.left + (work.width()-wide)/2 + scaled(24)*int32(m.odd%4)
+		y := work.top + (work.height()-high)/2 + scaled(24)*int32(m.odd%4)
+		m.odd++
+		*at = rect{x, y, x + wide, y + high}
+	} else {
+		inside := at.within(work.shrink(-scaled(8))) // with the invisible edges
+		if inside == *at {
+			return
+		}
+		*at = inside
+	}
 	// These count from where the taskbar of Windows ends.
-	left, top := screen.work.left-screen.full.left, screen.work.top-screen.full.top
-	before.Normal = [4]int32{x - left, y - top, x + wide - left, y + high - top}
+	left, top := work.left-screen.full.left, work.top-screen.full.top
+	before.Normal = [4]int32{at.left - left, at.top - top, at.right - left, at.bottom - top}
+}
+
+// within moves it into an area, and makes it smaller only if it has to.
+func (r rect) within(area rect) rect {
+	wide, high := min(r.width(), area.width()), min(r.height(), area.height())
+	x := max(area.left, min(r.left, area.right-wide))
+	y := max(area.top, min(r.top, area.bottom-high))
+	return rect{x, y, x + wide, y + high}
 }
 
 // The places are kept for the next time, because programs keep them too.

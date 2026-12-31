@@ -318,6 +318,16 @@ def test_fresh():
     check("and later a size that makes sense", wait(lambda: outer(all_["J"])[2] - outer(all_["J"])[0] > 1000 and outer(all_["J"])[3] - outer(all_["J"])[1] > 500), outer(all_["J"]))
     user.PostMessageW(all_["J"], 0x10, 0, 0)
     time.sleep(0.6)
+    opened.append(start(python, late, "FWTEST K", 0.1, 5, "busy", "(1400, 600)"))  # over the right edge, as the next Notepad
+    check("one over the edge of the screen gets a place", wait(lambda: "K" in windows() and user.IsWindowVisible(windows()["K"]), 8))
+    all_["K"] = windows()["K"]
+    time.sleep(1)
+    front("K")
+    time.sleep(0.4)
+    key("togglefloating")
+    check("and comes back within it", wait(lambda: (lambda r: r[2] - r[0] == 1400 and r[3] - r[1] == 600 and r[0] >= -10 and r[2] <= 1610)(outer(all_["K"]))), outer(all_["K"]))
+    user.PostMessageW(all_["K"], 0x10, 0, 0)
+    time.sleep(0.6)
     front("D")
     time.sleep(0.6)
     key("togglefloating")
