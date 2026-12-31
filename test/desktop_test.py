@@ -11,7 +11,7 @@ import ctypes, json, os, pathlib, re, shutil, struct, subprocess, sys, tempfile,
 from ctypes import wintypes as w
 
 here = pathlib.Path(__file__).resolve().parent
-exe = pathlib.Path(os.environ.get("VOIDTILE_EXE", here.parent / "voidtile.exe"))
+exe = pathlib.Path(os.environ.get("VOIDTILE_EXE", here.parent / "target" / "release" / "voidtile.exe"))
 pictures = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 PARTS = ("tiling", "fresh", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "whole", "dwindle", "game", "game2", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "panels", "panels2", "random1", "random2", "random3", "random4")
@@ -171,7 +171,7 @@ def memory(process_id):
 folder = pathlib.Path(tempfile.mkdtemp(prefix="voidtile-test-"))
 conf = folder / "voidtile.conf"
 # All settings and shortcuts written out, so that the tests can change any of them.
-default = "$mod = CTRL ALT\n" + "\n".join((here.parent / name).read_text(encoding="utf-8") for name in ("standard.conf", "shortcuts.conf"))
+default = "$mod = CTRL ALT\n" + "\n".join((here.parent / "conf" / name).read_text(encoding="utf-8") for name in ("standard.conf", "shortcuts.conf"))
 default += "special = chat, exe:discord.exe, Discord\nbind = SUPER, D, togglespecialworkspace, chat\n"
 settings_text = default.replace("delay = 120", "delay = 10")
 if part in ("tiling", "bar", "crowd", "spaces", "game2", "random2", "random4"):
@@ -362,7 +362,7 @@ def test_tiling():
 def test_own():
     """What voidtile has in the place of the parts of Windows."""
     global BINDS
-    BINDS = BINDS + [line for line in (here.parent / "shell.conf").read_text(encoding="utf-8").splitlines() if line.startswith("bind =")]
+    BINDS = BINDS + [line for line in (here.parent / "conf" / "shell.conf").read_text(encoding="utf-8").splitlines() if line.startswith("bind =")]
     did = pathlib.Path(str(state) + ".did")
     said = lambda what: wait(lambda: did.exists() and what in did.read_text(encoding="utf-8"))
     tell = lambda code, shift=0: user.PostMessageW(main(), 0x8000 + 19, code, shift)

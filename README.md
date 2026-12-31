@@ -33,7 +33,7 @@ Without it, there is a plain bar.*
 - **One short settings file**, written like the one of Hyprland. The usual
   shortcuts are built in, and the most used settings are also in a window with
   sliders.
-- **Small**: one file of about 5 MB, nothing to install.
+- **Small**: one file of about 2 MB, written in Rust, nothing to install.
 - **No parts of Windows in between**: its own Start menu, Alt+Tab, volume, quick
   settings, notifications and power menu, while it runs.
 - **A way back**: `Ctrl+Alt+Backspace` puts every window and the Windows
@@ -105,15 +105,17 @@ under *Properties > Shortcut key*.
 
 ## Build it yourself
 
-You need [Go](https://go.dev/dl/), and nothing else.
+You need [Rust](https://rustup.rs), and nothing else.
 
 ```
-go build -trimpath -ldflags "-s -w -H windowsgui" -o voidtile.exe .
-go test .
+cargo build --release
+cargo test
 python test/desktop_test.py
 ```
 
-The last one tests the finished program with real windows, on an invisible
+The program is then in `target\release\voidtile.exe`.
+
+The last command tests the finished program with real windows, on an invisible
 desktop. It doesn't touch yours.
 
 ## Licence
