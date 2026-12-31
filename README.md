@@ -108,8 +108,9 @@ under *Properties > Shortcut key*.
 You need [Rust](https://rustup.rs), and nothing else.
 
 ```
-cargo build --release
-cargo test
+rustup toolchain install stable-gnu
+cargo +stable-gnu build --release
+cargo +stable-gnu test
 python test/desktop_test.py
 ```
 
