@@ -1243,7 +1243,7 @@ def test_panels():
     dice = random.Random(seed)
     pick = dice.choice
     names = ["one", "two", "three"]
-    cat = here.parent.parent / "void-dots" / "pictures" / "cat.gif"
+    cat = here.parent.parent / "moonveil" / "pictures" / "cat.gif"
 
     def settings():
         out = settings_text.replace("position = bottom", "position = " + pick(["top", "bottom", "left", "right"]))

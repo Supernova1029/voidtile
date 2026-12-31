@@ -559,7 +559,7 @@ func TestRenewed(t *testing.T) {
 		oldDefaults[fingerprint([]byte(one))] = true
 		defer delete(oldDefaults, fingerprint([]byte(one)))
 	}
-	more := "\n# The look from void-dots:\nsource = look.conf\n"
+	more := "\n# The look from moonveil:\nsource = look.conf\n"
 	for _, one := range []string{old, start} {
 		if now, yes := renewed([]byte(one + more)); !yes || string(now) != defaultText+more {
 			t.Error("not renewed:", one)

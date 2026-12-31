@@ -12,9 +12,9 @@ the screen by themselves, and never lie on top of each other.
                              you open files
 ```
 
-![voidtile with the look of void-dots](https://github.com/Supernova1029/void-dots/raw/main/screenshots/dashboard.png)
+![voidtile with the look of moonveil](https://github.com/Supernova1029/moonveil/raw/main/screenshots/dashboard.png)
 
-*This is voidtile with [void-dots](https://github.com/Supernova1029/void-dots), a look that you can add.
+*This is voidtile with [moonveil](https://github.com/Supernova1029/moonveil), a look that you can add.
 Without it, there is a plain bar.*
 
 - **New windows open beside the one you use**, and the others stay where they

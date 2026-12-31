@@ -1074,8 +1074,8 @@ func fingerprint(raw []byte) uint64 {
 	return sum.Sum64()
 }
 
-// byInstaller is what the installer of void-dots puts at the end.
-var byInstaller = regexp.MustCompile(`^\s*(# The look from void-dots:\r?\nsource = [^\n]*\s*)?$`)
+// byInstaller is what the installer of a look, such as moonveil, puts at the end.
+var byInstaller = regexp.MustCompile(`^\s*(# The look from [\w-]+:\r?\nsource = [^\n]*\s*)?$`)
 
 // renewed gives a file that nobody changed what is new. What an installer put
 // at the end stays.
