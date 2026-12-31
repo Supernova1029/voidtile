@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false # there are no dependencies to cache
+      - run: go vet .
+      - run: go test .
+      - run: go build -trimpath -ldflags "-s -w -H windowsgui" -o voidtile.exe .
