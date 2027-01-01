@@ -170,6 +170,9 @@ impl Manager {
             return;
         }
         activate(t.window);
+        if t.lent.get() {
+            return; // it fills the screen now
+        }
         t.glide.set(None);
         self.dragging.set(true);
         let place = outer_rect(t.window);

@@ -264,6 +264,9 @@ impl Manager {
         t.used.set(used);
         t.floating.set(how == "float");
         t.fresh.set(self.ready.get());
+        if self.ready.get() {
+            mark(&t.opened);
+        }
         t.icon.set(icon_of(window));
         let old = self.first.borrow().get(&window).copied().filter(|old| old.process == process);
         if let Some(old) = old {
@@ -335,7 +338,13 @@ impl Manager {
         if self.late(t) {
             return true; // or it would lose its place, and get another one later
         }
-        if t.whole.get() || t.full() {
+        if t.lent.get() {
+            if !framed(t.window) {
+                return true;
+            }
+            self.keep(t); // it became a normal window by itself
+        }
+        if t.whole.get() || t.back.get() > 0 || t.full() {
             t.was_full.set(true); // so that settle notices when it stops
             return !t.slot.get().is_empty(); // its place stays free for when it is done
         }
@@ -406,9 +415,15 @@ impl Manager {
                     s.focus = t.window;
                 });
             }
-            if t.full() {
+            if t.lent.get() {
+                self.fill_again(&t);
+            }
+            if t.back.get() > 0 || t.full() {
                 t.was_full.set(true);
                 return; // nothing moves behind a game
+            }
+            if !t.floating.get() && !t.whole.get() && !t.big.get() {
+                self.lend(&t);
             }
         }
         for monitor in monitors {
@@ -420,9 +435,69 @@ impl Manager {
         self.borders(front);
     }
 
+    /// Gives the games behind the window in use a place beside it, or it would
+    /// cover them.
+    fn lend(&self, used: &Tile) {
+        for t in self.list() {
+            let can = t.window != used.window && key_of(&t) == key_of(used) && !t.stubborn.get() && !t.lent.get();
+            // Or it is just on its way to the whole screen.
+            let fills = t.back.get() > 0 || t.full();
+            if t.opened.get().is_some() && within(&t.opened, 3000) {
+                continue; // it only just opened, and will be in front soon. See settle
+            }
+            if !can || !fills || t.whole.get() || t.floating.get() || t.is_iconic() || framed(t.window) {
+                continue;
+            }
+            t.back.set(0);
+            t.lent.set(true);
+            t.there.set(false);
+            t.misses.set(0);
+            t.glide.set(None);
+            t.sent.set(Rect::default());
+            let full = about_monitor(t.monitor.get()).full;
+            self.change_first(t.window, |one| {
+                t.at_first.set(std::mem::replace(&mut one.at, full)); // or it would stay small in the end
+                true
+            });
+        }
+    }
+
+    /// Ends that, and leaves the window where it is.
+    fn keep(&self, t: &Tile) {
+        t.lent.set(false);
+        self.change_first(t.window, |one| {
+            one.at = t.at_first.get();
+            true
+        });
+    }
+
+    /// Lets such a game fill the screen again.
+    fn fill_again(&self, t: &Tile) {
+        self.keep(t);
+        t.back.set(20);
+        t.glide.set(None);
+        self.pending.set(10);
+        self.fill_screen(t);
+    }
+
+    /// It reports whether to look again.
+    fn is_coming_back(&self, t: &Tile) -> bool {
+        if t.back.get() == 0 {
+            return false;
+        }
+        t.back.set(if full_screen(t.window) || framed(t.window) { 0 } else { t.back.get() - 1 });
+        if t.back.get() == 0 {
+            app().changed(); // the bar goes behind it
+        } else if !t.is_iconic() && answers(t.window) {
+            self.fill_screen(t);
+        }
+        true
+    }
+
     pub fn use_now(&self, t: &Tile) {
         self.uses.set(self.uses.get() + 1);
         t.used.set(self.uses.get());
+        t.opened.set(None);
     }
 
     fn stop_waiting(&self, t: &Tile) {
@@ -694,7 +769,7 @@ impl Manager {
     }
 
     fn settle_one(&self, t: &Tile, all: &mut Settling) {
-        if self.give_back(t) {
+        if self.give_back(t) || self.is_coming_back(t) {
             all.again = true;
             return;
         }
@@ -714,7 +789,11 @@ impl Manager {
             // Windows doesn't tell when one in the background stops filling the
             // screen.
             let full = t.full();
-            all.games |= full;
+            all.games |= full || t.lent.get();
+            if full && t.opened.get().is_some() && !within(&t.opened, 3000) {
+                t.opened.set(None);
+                all.learned = true; // it stayed behind, so it gets a place now
+            }
             all.learned |= t.was_full.replace(full) && !full || t.waiting.get() && !t.is_iconic();
         } else if self.slide.borrow().is_none() && t.is_visible() {
             all.learned = true;
@@ -747,7 +826,11 @@ impl Manager {
         let seen = seen_rect(t.window);
         if seen == slot {
             t.misses.set(0);
+            t.there.set(true);
             return;
+        }
+        if t.lent.get() && full_screen(t.window) && t.there.replace(false) {
+            t.fights.set(t.fights.get() + 1);
         }
         // The first times it may just be slow.
         if !answers(t.window) {
@@ -761,6 +844,12 @@ impl Manager {
         t.misses.set(t.misses.get() + 1);
         let still = t.last_seen.replace(seen) == seen;
         let misses = t.misses.get();
+        if t.lent.get() && (misses >= 12 || t.fights.get() > 3) {
+            t.stubborn.set(true); // then it stays behind, and its place is free
+            self.fill_again(t);
+            all.again = true;
+            return;
+        }
         if misses < 12 {
             all.again = true;
             self.put(t, slot);
@@ -1015,6 +1104,9 @@ impl Manager {
     }
 
     fn act_on(&self, t: &Tile, action: &str, more: &str) {
+        if t.lent.get() && !["movetoworkspace", "movetoworkspacesilent", "killactive"].contains(&action) {
+            return; // the rest is only for one that is in use
+        }
         match action {
             "movetoworkspace" | "movetoworkspacesilent" => self.send_to(t, self.number(more), action == "movetoworkspace"),
             "killactive" => _ = call!(PostMessageW, t.window, WM_CLOSE, 0, 0),

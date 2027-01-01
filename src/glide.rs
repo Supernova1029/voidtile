@@ -40,7 +40,7 @@ impl Manager {
             if !t.waits(seen, 100) {
                 self.put(t, slot);
             }
-        } else if changed && how.ms > 0 {
+        } else if changed && how.ms > 0 && !t.lent.get() {
             // Only once for each new place. Again and again would keep a slow
             // program busy for ever.
             t.glide.set(Some(Glide { from, began: Instant::now(), how }));
@@ -115,7 +115,7 @@ impl Manager {
     /// Moves a window, and makes up for its invisible edge.
     pub fn put(&self, t: &Tile, place: Rect) {
         let (mut outer, seen) = (outer_rect(t.window), seen_rect(t.window));
-        if !framed(t.window) || outer_rect(t.window) != outer {
+        if !framed(t.window) && !t.lent.get() || outer_rect(t.window) != outer {
             return; // it begins to fill the screen, or moves, just now
         }
         let edges = [seen.left - outer.left, seen.top - outer.top, outer.right - seen.right, outer.bottom - seen.bottom];
@@ -154,16 +154,21 @@ impl Manager {
     /// still on its way. That came later, and made it small again. It reports
     /// whether to look again.
     pub fn give_back(&self, t: &Tile) -> bool {
-        if t.sent.get().is_empty() || !within(&t.sent_at, 10000) || framed(t.window) {
+        if t.lent.get() || t.sent.get().is_empty() || !within(&t.sent_at, 10000) || framed(t.window) {
             return false;
         }
         t.glide.set(None);
         if !self.on(t) || seen_rect(t.window) != t.sent.get() || t.is_iconic() || t.is_zoomed() {
             return true;
         }
-        t.sent.set(Rect::default()); // only once
+        self.fill_screen(t); // only once
+        true
+    }
+
+    /// Lets a window without a frame fill its screen.
+    pub fn fill_screen(&self, t: &Tile) {
+        t.sent.set(Rect::default());
         let full = about_monitor(monitor_of(t.window)).full;
         call!(SetWindowPos, t.window, 0, full.left, full.top, full.width(), full.height(), POS_NO_ORDER | POS_NO_ACTIVATE | POS_ASYNC);
-        true
     }
 }

@@ -103,9 +103,12 @@ brings one back, and it comes by itself when there is room again.
 
 If you maximize a window, it covers the others until you go to another one.
 
-Games and videos that fill the whole screen are never moved. They belong to a
-workspace like other windows, so `Win+2` takes you away from a game and `Win+1`
-back to it. Their place stays free for when they are a window again.
+Games and videos that fill the whole screen stay like that while you use them.
+When you go to another window on the same screen, the game becomes a small one
+beside it, and when you go back to the game it fills the screen again. A game
+that doesn't want to be small stays behind the others. Games belong to a
+workspace like other windows, so `Win+2` takes you away from one and `Win+1`
+back to it.
 
 ## In the place of Windows
 

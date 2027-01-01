@@ -2,6 +2,7 @@
 
 A title can end with |600x300 for the smallest size
 with |stays to come back whenever it is hidden,
+with |wild to fight for the whole screen,
 with |max to start maximized, and with |full to fill the screen like a game.
 """
 import ctypes
@@ -20,6 +21,13 @@ for i, title in enumerate(sys.argv[1:]):
             window.state("zoomed")
         elif one == "full":
             window.attributes("-fullscreen", True)
+        elif one == "wild":
+            def fight(window=window):
+                window.attributes("-fullscreen", True)
+                handle = ctypes.windll.user32.GetParent(window.winfo_id())
+                ctypes.windll.user32.SetWindowPos(handle, 0, 0, 0, 1600, 900, 0x14)
+                window.after(20, fight)
+            window.after(500, fight)
         elif one == "stays":
             def again(window=window):
                 handle = ctypes.windll.user32.GetParent(window.winfo_id())

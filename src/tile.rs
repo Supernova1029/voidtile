@@ -86,6 +86,19 @@ pub struct Tile {
     pub busy: Cell<u32>,
     /// It filled the screen when we last looked.
     pub was_full: Cell<bool>,
+    /// A game that got a place among the others, while one of those is in use. And
+    /// where it goes when everything is put back, if that isn't the whole screen.
+    pub lent: Cell<bool>,
+    pub at_first: Cell<Rect>,
+    /// When it was opened, until it is in use. A game needs a moment to get there.
+    pub opened: Moment,
+    /// It is in use again. So often we still look whether it fills the screen.
+    pub back: Cell<u32>,
+    /// It was in that place, and how often it left it again.
+    pub there: Cell<bool>,
+    pub fights: Cell<u32>,
+    /// It doesn't want to be small.
+    pub stubborn: Cell<bool>,
     /// How often it wasn't where we put it.
     pub misses: Cell<u32>,
     /// We can't hide it, so it is in every workspace.
@@ -125,9 +138,9 @@ impl Tile {
     }
 
     /// Reports whether it fills the screen by itself, and not because we gave it
-    /// that place. Such a window is never moved.
+    /// that place. Such a window isn't moved while it is in use.
     pub fn full(&self) -> bool {
-        full_screen(self.window) && seen_rect(self.window) != self.slot.get()
+        !self.lent.get() && full_screen(self.window) && seen_rect(self.window) != self.slot.get()
     }
 
     pub fn gliding(&self) -> bool {

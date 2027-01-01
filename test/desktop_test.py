@@ -14,7 +14,7 @@ here = pathlib.Path(__file__).resolve().parent
 exe = pathlib.Path(os.environ.get("VOIDTILE_EXE", here.parent / "target" / "release" / "voidtile.exe"))
 pictures = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-PARTS = ("tiling", "fresh", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "whole", "dwindle", "game", "game2", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "talk", "panels", "panels2", "random1", "random2", "random3", "random4")
+PARTS = ("tiling", "fresh", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "whole", "dwindle", "game", "game2", "before", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "talk", "panels", "panels2", "random1", "random2", "random3", "random4")
 if len(sys.argv) < 3:
     where = str(pictures) if pictures else ""
     # Not all at once: with too many desktops Windows itself gets slow. The long ones go first.
@@ -730,9 +730,15 @@ def test_game():
     check("the bar goes behind it", above(all_["A"], bar()))
     front("B")
     time.sleep(1)
-    check("also when another window is used", places()["A"] == SCREEN, places())
+    grows = "layout = follow" in settings_text  # then the one in use is the largest
+    check("when another window is used, it goes back to its place", wait(lambda: apart() and sum(area(n) for n in "ABC") > 0.95 * 1580 * 832 if grows else places() == was), (places(), was))
     check("then the bar is there again", above(bar(), all_["A"]))
+    was = places() if grows else was
+    time.sleep(1.5)
+    check("and it stays there", places() == was, (places(), was))
     front("A")
+    check("used again, it fills the screen again", wait(lambda: places() == {**was, "A": SCREEN}), places())
+    check("and the bar goes behind it again", wait(lambda: above(all_["A"], bar())))
     time.sleep(0.3)
     key("SUPER, 2, workspace")
     check("Win+2 takes the game away", wait(lambda: shown() == ""), shown())
@@ -742,11 +748,15 @@ def test_game():
     time.sleep(0.8)
     check("in front, with the bar behind it", places()["A"] == SCREEN and above(all_["A"], bar()), places())
     fill("A", False)
-    check("when it is done, it goes back to its place", wait(lambda: places() == was), (places(), was))
+    check("when it is done, it goes back to its place", wait(lambda: apart() if grows else places() == was), (places(), was))
+    time.sleep(0.6)
+    was = places()
 
     opened.append(start(python, here / "windows.py", "FWTEST G|full"))  # one that starts like that
     wait(lambda: "G" in windows() and seen(windows()["G"]) == SCREEN, 15)
     all_ = windows()
+    sizes = {seen(all_["G"]) for _ in range(50) if not time.sleep(0.02)}
+    check("a game that opens isn't made small before it is in front", sizes == {SCREEN}, sizes)
     front("G")
     time.sleep(1)
     check("a game that starts full screen is left alone", places() == {**was, "G": SCREEN}, places())
@@ -758,11 +768,90 @@ def test_game():
     key("SUPER SHIFT, 2, movetoworkspace")
     check("it can move to workspace 2", wait(lambda: shown() == "G"), shown())
     time.sleep(0.6)
+    key("SUPER SHIFT, 1, movetoworkspace")
+    wait(lambda: shown() == "ABCG")
+    time.sleep(0.6)
+    front("B")
+    check("beside another window it is small", wait(lambda: apart() and area("G") < 0.6 * 1580 * 832), places())
+    time.sleep(0.5)
     kernel.TerminateProcess(wm.process, 1)
     check("after a crash everything is back, and the game still full", wait(lambda: shown() == "ABCG" and places()["G"] == SCREEN and all(outer(all_[n]) == before[n] for n in "ABC")), (shown(), places()))
 
 
 test_game2 = test_game
+
+
+def test_before():
+    """A game that fills the screen already when voidtile starts, and one that doesn't want to be small."""
+    global all_
+    fill("A", True)
+    opened.append(start(exe, "-config", conf))
+    wait(main)
+    front("A")
+    time.sleep(1.5)
+    check("a game from before stays full while it is used", places()["A"] == SCREEN, places())
+    front("B")
+    check("then it gets a place like the others", wait(lambda: apart() and min(area(n) for n in "ABC") > 150 * 150 and sum(area(n) for n in "ABC") > 0.95 * 1580 * 832), places())
+    time.sleep(1)
+    small = places()
+    for n in "CB":
+        front(n)
+        time.sleep(0.6)
+    check("it keeps that", "layout = follow" in settings_text or places() == small, (small, places()))
+    key("SUPER, 2, workspace")
+    wait(lambda: not user.IsWindowVisible(all_["A"]))
+    time.sleep(0.5)
+    key("SUPER, 1, workspace")
+    check("also after another workspace", wait(lambda: places() == small and user.IsWindowVisible(all_["A"])), (small, places()))
+    key("SUPER, Q, killactive")  # B
+    wait(lambda: "B" not in windows())
+    all_.pop("B")
+    front("C")
+    check("the rest share the room", wait(lambda: apart() and area("A") + area("C") > 0.95 * 1580 * 832), places())
+    for _ in range(6):  # back and forth, faster than it can follow
+        front("A")
+        time.sleep(0.03)
+        front("C")
+        time.sleep(0.05)
+    check("going back and forth doesn't mix it up", wait(lambda: apart() and area("A") + area("C") > 0.95 * 1580 * 832), places())
+    front("A")
+    check("and used, it is full again", wait(lambda: places()["A"] == SCREEN), places())
+    time.sleep(0.5)
+    front("C")
+    wait(apart)
+    fill("A", False)
+    check("it can become a normal window there", wait(lambda: apart() and area("A") + area("C") > 0.95 * 1580 * 832), places())
+    front("A")
+    time.sleep(0.6)
+    check("and then stays small", apart(), places())
+
+    opened.append(start(python, here / "windows.py", "FWTEST H|full"))
+    wait(lambda: "H" in windows(), 15)
+    all_["H"] = windows()["H"]
+    check("one that opens behind the others gets a place a bit later", wait(lambda: places()["H"] != SCREEN and apart(), 8), places())
+    user.PostMessageW(all_.pop("H"), 0x10, 0, 0)
+    wait(lambda: "H" not in windows())
+
+    opened.append(start(python, here / "windows.py", "FWTEST S|full|wild"))
+    wait(lambda: "S" in windows() and seen(windows()["S"]) == SCREEN, 15)
+    all_["S"] = windows()["S"]
+    front("S")
+    time.sleep(1)
+    front("C")
+    time.sleep(5)
+    sizes = {places()["S"] for _ in range(20) if not time.sleep(0.05)}
+    check("one that fights for the whole screen gets it", sizes == {SCREEN}, sizes)
+    others = [places()[n] for n in "AC"]
+    check("but its place is free", others[0][2] <= others[1][0] or others[1][2] <= others[0][0] or others[0][3] <= others[1][1] or others[1][3] <= others[0][1] and sum(area(n) for n in "AC") < 0.8 * 1580 * 832, others)
+    user.PostMessageW(all_.pop("S"), 0x10, 0, 0)
+    front("A")
+    time.sleep(1)
+    fill("A", True)
+    time.sleep(1)
+    front("C")
+    check("the first one is small again", wait(apart), places())
+    key("panic")
+    check("and in the end a game fills the screen", wait(lambda: not main() and places()["A"] == SCREEN and outer(all_["C"]) == before["C"]), places())
 
 
 def test_first():
@@ -1993,9 +2082,12 @@ def test_random():
         for n in small:
             if n in here_:
                 return f"{n} was minimized, but is back"
+        beside = used in here_ and used not in filled | large and not user.IsZoomed(all_[used])
         for n in filled:
-            if n in here_ and here_[n] != SCREEN:
+            if n in here_ and here_[n] != SCREEN and n == used:
                 return f"{n} should fill the screen"
+            if n in here_ and here_[n] == SCREEN and beside:
+                return f"{n} should be beside {used}"
         if where.get(used) == space and used not in small and used not in here_:
             return f"{used} is in use, but minimized"
         if used in left and used in here_ and user.IsZoomed(all_[used]):
@@ -2004,7 +2096,7 @@ def test_random():
             return "" if user.IsZoomed(all_[used]) else f"{used} should be maximized"
         if used in filled and used in here_:
             return ""  # nothing moves behind it
-        rest = [(n, r) for n, r in here_.items() if n not in filled]
+        rest = [(n, r) for n, r in here_.items() if n not in filled or beside]
         if used not in where:
             # It was closed, and on this desktop no other one takes over. Then
             # one that was maximized before may stay like that.
@@ -2016,7 +2108,7 @@ def test_random():
                 if n != o and r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3]:
                     return f"{n} and {o} overlap: {r} {q}"
         room = sum((r[2] - r[0]) * (r[3] - r[1]) for _, r in rest)
-        if rest and not [n for n in filled if where[n] == space] and room < 0.9 * 1580 * 832:
+        if rest and (beside or not [n for n in filled if where[n] == space]) and room < 0.9 * 1580 * 832:
             return f"only {room / 1580 / 832:.0%} of the screen is used"
         return ""
 
@@ -2067,8 +2159,8 @@ def test_random():
             key(f"SUPER SHIFT, {space}, movetoworkspace")
             where[used] = space
         elif what == "fill" and n in filled:
-            fill(n, False)
             filled.discard(n)
+            fill(n, False)
         elif what == "fill" and n == used and n not in small | large and calm() and not user.IsIconic(all_[n]) and not user.IsZoomed(all_[n]):
             fill(n, True)
             filled.add(n)
