@@ -12,7 +12,7 @@ use crate::panel::{Panel, GUEST};
 use crate::slide::{drop_picture, picture_size, place_picture, register_picture};
 use crate::spaces::rounded;
 use crate::tile::*;
-use crate::veil::{cloak, set_veiled};
+use crate::veil::{cloak, set_veiled, unstow};
 use crate::win32::*;
 use crate::{call, is, shell};
 use std::cell::{Cell, RefCell};
@@ -128,6 +128,7 @@ pub fn take(tile: Rc<Tile>) {
     let Some((panel, item)) = m.config().host_of(&tile.exe.borrow(), &tile.title()) else { return };
     m.skip.borrow_mut().insert(window);
     m.veils.borrow_mut().remove(&window);
+    unstow(window);
     m.awaited.borrow_mut().remove(&window);
     if of_item(&item).is_some() {
         // There is room for one. Another window of it floats, as it is.

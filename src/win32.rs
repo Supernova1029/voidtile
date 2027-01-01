@@ -273,6 +273,7 @@ pub const POS_NO_MOVE: u32 = 0x2;
 pub const POS_NO_ORDER: u32 = 0x4;
 pub const POS_NO_ACTIVATE: u32 = 0x10;
 pub const POS_ASYNC: u32 = 0x4000;
+pub const POS_SHOW: u32 = 0x40;
 
 /// The numbers of what the desktop of Windows knows about a window.
 pub const NO_FADING: u32 = 3;

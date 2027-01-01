@@ -8,8 +8,9 @@ use crate::com::*;
 use crate::desk::*;
 use crate::layout::Rect;
 use crate::manager::Manager;
+use crate::tile::Tile;
 use crate::win32::*;
-use crate::{call, is};
+use crate::{call, curtain, is};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -55,6 +56,21 @@ pub fn set_veiled(window: usize, on: bool) {
     }
 }
 
+/// The windows of other workspaces. They are hidden in the same way, and not
+/// really: then they would have to draw themselves anew when they come back, and
+/// that could be seen.
+static STOWED: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
+
+pub fn is_stowed(window: usize) -> bool {
+    STOWED.lock().is_ok_and(|all| all.contains(&window))
+}
+
+/// Notes that a window isn't in another workspace any more, and tells whether it
+/// was.
+pub fn unstow(window: usize) -> bool {
+    STOWED.lock().is_ok_and(|mut all| all.remove(&window))
+}
+
 pub fn await_window(window: usize, place: Rect) {
     _ = AWAITED.lock().map(|mut all| all.insert(window, place));
 }
@@ -83,13 +99,16 @@ pub fn watch_new() {
         if is!(IsIconic, window) || !is!(IsZoomed, window) && (outer_rect(window) == place || full_screen(window)) {
             return; // it is there already
         }
+        curtain::draw(window);
         set_veiled(window, true);
         // Also if that says no: it may have worked, and then someone has to show
         // the window again.
         set_cloaked(window, true);
         post(MSG_VEIL, window, 0);
+        curtain::lift();
     }
     with_objects(|| {
+        curtain::prepare();
         for event in [EVENT_SHOW, EVENT_UNCLOAK] {
             call!(SetWinEventHook, event, event, 0, one as *const (), 0, 0, 2);
         }
@@ -202,6 +221,11 @@ fn cloak_now(mut one: Cloaking, hands: Hands) -> Option<(Duration, Cloaking)> {
             return Some((Duration::from_millis(if one.tries > 100 { 1000 } else { 20 }), one));
         }
     }
+    if one.on && !done && unstow(one.window) {
+        // This window can only be hidden in the usual way.
+        set_veiled(one.window, false);
+        call!(ShowWindowAsync, one.window, SW_HIDE);
+    }
     if !one.on {
         set_veiled(one.window, false); // not before, or it would count as hidden
         _ = TURNS.lock().map(|mut all| all.0.remove(&one.window));
@@ -223,7 +247,16 @@ fn find_views() -> Option<Object> {
 
 fn set_cloaked(window: usize, on: bool) -> bool {
     if pretending() {
-        did(if on { "veil" } else { "unveil" });
+        // For those of other workspaces, a test can only see the usual way.
+        static HID: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
+        if on && is_stowed(window) {
+            _ = HID.lock().map(|mut all| all.insert(window));
+            call!(ShowWindowAsync, window, SW_HIDE);
+        } else if !on && HID.lock().is_ok_and(|mut all| all.remove(&window)) {
+            call!(ShowWindowAsync, window, SW_SHOW_AS_IS);
+        } else {
+            did(if on { "veil" } else { "unveil" });
+        }
         return true;
     }
     let began = Instant::now();
@@ -307,6 +340,9 @@ impl Manager {
             if !is!(IsWindow, window) {
                 self.veils.borrow_mut().remove(&window);
                 set_veiled(window, false);
+            } else if is_stowed(window) {
+                self.veils.borrow_mut().remove(&window); // it went to another workspace
+                send(Work::Fade(window), Duration::from_millis(400));
             } else if self.can_be_seen(window, v) {
                 self.unveil(window);
             }
@@ -348,6 +384,24 @@ impl Manager {
         right >= 2 // the first time, it still draws itself in the new size
     }
 
+    /// Hides a window because its workspace isn't on the screen.
+    pub fn stow(&self, window: usize) {
+        _ = STOWED.lock().map(|mut all| all.insert(window));
+        set_veiled(window, true);
+        self.save(); // before it happens, for the helper
+        let _ = cloak(window, true);
+    }
+
+    /// Brings such a window back, at once or when it is in its place.
+    pub fn bring(&self, t: &Tile) {
+        let slot = t.slot.get();
+        if t.floating.get() || t.waiting.get() || t.is_iconic() || t.whole.get() || t.full() || !slot.is_empty() && seen_rect(t.window) == slot {
+            let _ = cloak(t.window, false);
+        } else {
+            self.veil(t.window);
+        }
+    }
+
     fn unveil(&self, window: usize) {
         self.veils.borrow_mut().remove(&window);
         send(Work::Fade(window), Duration::from_millis(400));
@@ -358,6 +412,9 @@ impl Manager {
     pub fn unveil_all(&self) {
         let list: Vec<usize> = self.veils.borrow().keys().copied().collect();
         list.into_iter().for_each(|window| self.unveil(window));
+        for window in STOWED.lock().map(|mut all| std::mem::take(&mut *all)).unwrap_or_default() {
+            let _ = cloak(window, false);
+        }
         // Some may still be on their way from before.
         let end = Instant::now() + Duration::from_secs(4);
         while Instant::now() < end && is_busy() {

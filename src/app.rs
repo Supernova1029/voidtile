@@ -288,6 +288,9 @@ impl App {
                     plain(t.window);
                     t.trim.drop_pieces();
                     if m.first.borrow().get(&t.window).is_some_and(|one| one.away) {
+                        if veil::unstow(t.window) {
+                            let _ = veil::cloak(t.window, false);
+                        }
                         call!(ShowWindowAsync, t.window, SW_SHOW_NO_FOCUS);
                         m.away(t, false);
                     }

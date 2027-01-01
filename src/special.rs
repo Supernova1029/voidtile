@@ -98,6 +98,8 @@ impl Manager {
         self.lived.set(false);
         let mut come = self.list();
         come.retain(|t| t.workspace.get() == n && !t.pinned.get());
+        // Before they show themselves, or they would be seen without the movement.
+        self.slide_to(&before, &come, Sliding { special: true, opening: true, way: 0 });
         let mut next: Option<Rc<Tile>> = None;
         for t in come.iter().filter(|t| !t.waiting.get()) {
             self.away(t, false);
@@ -106,7 +108,6 @@ impl Manager {
                 next = Some(t.clone());
             }
         }
-        self.slide_to(&before, &come, Sliding { special: true, opening: true, way: 0 });
         if old != 0 {
             self.leave(Some(old));
         }

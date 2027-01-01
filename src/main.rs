@@ -10,6 +10,7 @@ mod choices;
 mod com;
 mod config;
 mod connect;
+mod curtain;
 mod desk;
 mod expect;
 mod facts;

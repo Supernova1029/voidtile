@@ -225,6 +225,9 @@ impl Manager {
             // switch it takes a moment until they can be seen.
             let stays = exists.contains(&t.window) && (!self.on(t) || self.coming(t) || t.is_visible() && !hidden_by_system(t.window));
             if !stays {
+                if veil::unstow(t.window) {
+                    veil::set_veiled(t.window, false); // another one may get its number
+                }
                 t.trim.drop_pieces();
                 changed = true;
             }
@@ -708,9 +711,30 @@ impl Manager {
         }
         t.wish.set(Some(how));
         mark(&t.wished);
+        if how == SW_HIDE {
+            self.stow(t.window);
+            if in_front() == t.window {
+                self.focus_here();
+            }
+            return;
+        }
+        if veil::unstow(t.window) {
+            self.bring(t);
+            if how == SW_SHOW_AS_IS && is!(IsWindowVisible, t.window) {
+                return;
+            }
+        }
         if !is_done(call!(ShowWindowAsync, t.window, how)) && last_error() == ACCESS_DENIED {
             t.fixed.set(true); // it runs as administrator, and then we may not touch it
         }
+    }
+
+    /// Gives the focus to what is on the screen, because the window that has it
+    /// was hidden.
+    fn focus_here(&self) {
+        let mut here = self.list();
+        here.retain(|t| self.on(t));
+        self.activate_last(&here);
     }
 
     /// Writes down that we took a window off the screen, before we do. So the
@@ -969,7 +993,12 @@ impl Manager {
     /// example after a click on a notification.
     pub fn follow(&self, window: usize) {
         if let Some(t) = self.find(window) {
-            if !self.on(&t) && in_front() == window && !within(&self.switched, 500) {
+            if self.on(&t) || in_front() != window || within(&self.switched, 500) {
+                return;
+            }
+            if t.wish.get() == Some(SW_HIDE) && within(&t.wished, 700) {
+                self.focus_here(); // it only just opened, and doesn't know that nobody sees it
+            } else {
                 self.go_to(t.workspace.get());
             }
         }

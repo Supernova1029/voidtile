@@ -4,6 +4,7 @@ use crate::desk::*;
 use crate::layout::{Point, Rect};
 use crate::motion::Movement;
 use crate::rounds::Trim;
+use crate::veil::is_stowed;
 use crate::win32::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -134,7 +135,10 @@ impl Tile {
     }
 
     pub fn is_visible(&self) -> bool {
-        crate::is!(IsWindowVisible, self.window)
+        // One that we hid is there for its program, but not for anybody else. Its
+        // program may have shown it again, though.
+        let stowed = || is_stowed(self.window) && (pretending() || cloak_of(self.window) != 0 || within(&self.wished, 1000));
+        crate::is!(IsWindowVisible, self.window) && !stowed()
     }
 
     /// Reports whether it fills the screen by itself, and not because we gave it

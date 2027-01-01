@@ -49,7 +49,6 @@ impl Manager {
         if !self.ready.get()
             || self.paused.get()
             || self.dragging.get()
-            || self.slide.borrow().is_some()
             || self.skip.borrow().contains(&window)
             || self.find(window).is_some()
             || self.expected.borrow().contains_key(&window)
@@ -86,6 +85,11 @@ impl Manager {
             return;
         }
         if self.covered(0) {
+            return;
+        }
+        if self.slide.borrow().is_some() {
+            self.awaited.borrow_mut().insert(window); // its place isn't known yet
+            await_window(window, Rect::default());
             return;
         }
         let t = Tile { window, process, exe: exe.into(), title: RefCell::new(title.into()), ..Tile::default() };

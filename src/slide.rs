@@ -12,8 +12,9 @@ use crate::motion::{between, Movement};
 use crate::special::stacked;
 use crate::taskbar::find_window;
 use crate::tile::*;
+use crate::veil::is_veiled;
 use crate::win32::*;
-use crate::{call, shell};
+use crate::{call, is, shell};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -67,7 +68,7 @@ thread_local! {
 /// A step that the program hasn't done yet.
 pub static STEP_ASKED: AtomicBool = AtomicBool::new(false);
 
-extern "system" fn slide_proc(window: usize, id: u32, w: usize, l: usize) -> usize {
+pub extern "system" fn slide_proc(window: usize, id: u32, w: usize, l: usize) -> usize {
     if id == WM_PAINT {
         paint(window, |c| c.fill(c.area, 0));
         return 0;
@@ -305,8 +306,11 @@ impl Manager {
             self.send_away();
             return;
         }
-        if within(&s.hid, 300) && self.list().iter().any(|t| !self.on(t) && t.is_visible() && !is_hung(t.window)) {
-            return; // it would be seen for a moment
+        // Or it would be seen for a moment, or the desktop where one should be.
+        let late =
+            |t: &Rc<Tile>| if self.on(t) { is_veiled(t.window) } else { is!(IsWindowVisible, t.window) && cloak_of(t.window) == 0 && !is_hung(t.window) };
+        if within(&s.hid, 300) && self.list().iter().any(late) {
+            return;
         }
         self.end_slide();
     }
