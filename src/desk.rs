@@ -192,6 +192,16 @@ pub const LAST: usize = 1;
 pub const OVER_ALL: usize = -1isize as usize;
 pub const NOT_OVER_ALL: usize = -2isize as usize;
 
+/// Keeps a window over all the normal ones, or stops that.
+pub fn keep_over(window: usize, on: bool) {
+    if on && extra_style_of(window) & EX_TOP == 0 {
+        // Windows doesn't always do it for a window that has just come up, unless
+        // it hears the opposite first.
+        put_after(window, NOT_OVER_ALL, POS_ASYNC);
+    }
+    put_after(window, if on { OVER_ALL } else { NOT_OVER_ALL }, POS_ASYNC);
+}
+
 /// Puts a window over the other normal ones, without the focus.
 pub fn raise(window: usize) {
     put_after(window, FIRST, POS_ASYNC);

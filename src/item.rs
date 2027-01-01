@@ -1,6 +1,6 @@
 //! What can be on the bar and in the panels, as it stands in the settings.
 
-use crate::config::{parse_action, Bind};
+use crate::config::{parse_action, parse_which, Bind, Rule};
 use crate::layout::Rect;
 use crate::option::find_option;
 use crate::words::*;
@@ -81,6 +81,9 @@ pub struct Item {
     /// What it has instead of the usual choices.
     pub choices: Vec<String>,
     pub values: Vec<String>,
+    /// The program in a panel, and how to start it.
+    pub which: Rule,
+    pub start: String,
     /// Which are round.
     pub corners: &'static str,
 
@@ -114,10 +117,12 @@ pub const ITEM_KINDS: &[&str] = &[
     "notifications",
     "messages",
     "option",
+    "program",
 ];
 
 /// The kinds that need the room of a panel.
-pub const PANEL_ONLY: &[&str] = &["apps", "wallpapers", "column", "calendar", "overview", "networks", "devices", "notifications", "messages", "option"];
+pub const PANEL_ONLY: &[&str] =
+    &["apps", "wallpapers", "column", "calendar", "overview", "networks", "devices", "notifications", "messages", "option", "program"];
 
 /// The kinds that are a list which can be scrolled.
 pub const LIST_KINDS: &[&str] = &["networks", "devices", "notifications", "messages"];
@@ -183,6 +188,7 @@ pub const ITEM_SETTINGS: &[&str] = &[
     "scroll_up",
     "scroll_down",
     "hover",
+    "program",
 ];
 
 impl Item {
@@ -248,6 +254,8 @@ impl Item {
             per_space: 0,
             choices: Vec::new(),
             values: Vec::new(),
+            which: Rule::default(),
+            start: String::new(),
             corners: "",
             place: Rc::default(),
             month: Rc::default(),
@@ -357,6 +365,11 @@ impl Item {
             "right_click" => self.right_click = parse_action(value)?,
             "scroll_up" => self.up = parse_action(value)?,
             "scroll_down" => self.down = parse_action(value)?,
+            "program" => {
+                let (which, start) = value.split_once(',').unwrap_or((value, ""));
+                self.which = parse_which(which.trim()).ok_or("must look like: exe:spotify.exe, Spotify")?;
+                self.start = start.trim().to_string();
+            }
             "hover" => self.hover = filled_in(value)?,
             _ => return Ok(None),
         }

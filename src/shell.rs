@@ -12,7 +12,7 @@ use crate::panel::*;
 use crate::taskbar::*;
 use crate::win32::*;
 use crate::words::swapped;
-use crate::{bar, call};
+use crate::{bar, call, guest};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -49,7 +49,7 @@ pub fn has_open(kind: &str) -> bool {
 /// The window in front, or the one before if a panel is open.
 pub fn in_use() -> usize {
     let front = in_front();
-    panels().iter().find(|p| p.window.get() == front).map_or(front, |p| p.before.get())
+    panels().iter().find(|p| p.window.get() == front || guest::is_in(p, front)).map_or(front, |p| p.before.get())
 }
 
 /// A game or video covers the screen.
@@ -130,6 +130,7 @@ pub fn show_at(name: &str, hovered: bool, near: Rect, focus: bool, edge: Option<
     shell.open.borrow_mut().insert(name.to_string(), p.clone());
     p.arrive();
     p.render();
+    guest::opening(&p);
     p.move_to(1.0);
     call!(ShowWindow, p.window.get(), SW_SHOW_NO_FOCUS);
     if focus {

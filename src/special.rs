@@ -328,7 +328,7 @@ impl Manager {
             one.top = on; // before it happens, for the helper
             true
         });
-        put_after(t.window, if on { OVER_ALL } else { NOT_OVER_ALL }, POS_ASYNC);
+        keep_over(t.window, on);
     }
 
     /// Puts a floating window in the middle.

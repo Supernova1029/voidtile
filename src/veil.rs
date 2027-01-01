@@ -45,7 +45,7 @@ pub fn all_veiled() -> Vec<usize> {
     VEILED.lock().map(|all| all.iter().copied().collect()).unwrap_or_default()
 }
 
-fn set_veiled(window: usize, on: bool) {
+pub fn set_veiled(window: usize, on: bool) {
     if let Ok(mut all) = VEILED.lock() {
         if on {
             all.insert(window);
@@ -264,6 +264,12 @@ impl Manager {
             return;
         }
         let (title, exe) = (text_of(window), program_in(window, process_of(window)));
+        if self.config().treat(&exe, &title) == "guest" {
+            set_veiled(window, true);
+            let _ = cloak(window, true);
+            self.veil(window); // until it is in its panel
+            return;
+        }
         if !self.config().treat(&exe, &title).is_empty() {
             return;
         }

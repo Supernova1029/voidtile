@@ -18,7 +18,7 @@ use crate::tree::{anew, Id, Leaf, Tree, GOOD_ENOUGH};
 use crate::veil::{self, Veil};
 use crate::win32::*;
 use crate::words::Done;
-use crate::{call, is};
+use crate::{call, guest, is};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -286,6 +286,10 @@ impl Manager {
             self.save(); // before it is touched, for the helper
         }
         let t = Rc::new(t);
+        if how == "guest" {
+            guest::take(t);
+            return true;
+        }
         self.tiles.borrow_mut().push(t.clone());
         if !self.on(&t) {
             self.away(&t, true);

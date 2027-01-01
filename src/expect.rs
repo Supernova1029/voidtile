@@ -69,7 +69,12 @@ impl Manager {
         }
         let (c, process) = (self.config(), process_of(window));
         let exe = program_in(window, process);
-        if !c.treat(&exe, &title).is_empty() {
+        let how = c.treat(&exe, &title);
+        if how == "guest" {
+            self.awaited.borrow_mut().insert(window); // nobody should see it before its panel does
+            await_window(window, Rect::default());
+        }
+        if !how.is_empty() {
             return;
         }
         let workspace = if self.special.get() != 0 { self.special.get() } else { self.workspace.get() };

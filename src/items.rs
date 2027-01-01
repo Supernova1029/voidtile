@@ -303,6 +303,7 @@ impl<'a> Pen<'a> {
                 return list.iter().sum::<i32>() + (list.len() as i32 - 1).max(0) * scaled(it.gap) + 2 * it.room();
             }
             "calendar" => return 7 * self.line_height(it) * 3 / 2 + 2 * scaled(it.pad),
+            "program" => return scaled(600),
             "overview" => {
                 let screen = about_monitor(primary_monitor()).full;
                 return wide / it.shown.max(5) * screen.height() / screen.width().max(1) + scaled(16);
@@ -352,11 +353,17 @@ impl<'a> Pen<'a> {
             let under = self.under(it);
             self.plate(it, r, blend(under, on.text, 26));
         }
-        if !matches!(it.kind, "option" | "space" | "overview" | "workspaces" | "windows" | "tray" | "apps" | "wallpapers") && !LIST_KINDS.contains(&it.kind) {
+        if !matches!(it.kind, "option" | "program" | "space" | "overview" | "workspaces" | "windows" | "tray" | "apps" | "wallpapers")
+            && !LIST_KINDS.contains(&it.kind)
+        {
             self.spot(it, r, Spot::default());
         }
         match it.kind {
             "option" => self.option(it, r, on),
+            "program" => {
+                it.place.set(r); // its window goes over that
+                self.plain(it, r, on);
+            }
             "space" => {}
             "column" => self.column(it, r),
             "calendar" => self.calendar(it, r, on),

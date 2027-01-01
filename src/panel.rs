@@ -19,7 +19,7 @@ use crate::spaces::{rounded, Slide};
 use crate::tile::{mark, since, Moment};
 use crate::win32::*;
 use crate::words::{glyph, swapped};
-use crate::{call, is, notices, pictures, programs, shell};
+use crate::{call, guest, is, notices, pictures, programs, shell};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -81,6 +81,7 @@ const MOVE: usize = 1;
 pub const LOOK: usize = 2;
 const REFRESH: usize = 3;
 const FILM: usize = 4;
+pub const GUEST: usize = 5;
 
 const NOWHERE: Point = Point { x: -1, y: -1 };
 
@@ -178,7 +179,7 @@ impl Panel {
         call!(SetTimer, self.window.get(), which, ms, 0);
     }
 
-    fn stop(&self, which: usize) {
+    pub fn stop(&self, which: usize) {
         call!(KillTimer, self.window.get(), which);
     }
 
@@ -193,6 +194,21 @@ impl Panel {
     /// Tells whether an item of some kind can be seen now.
     pub fn has(&self, kind: &str) -> bool {
         self.rows().iter().any(|row| self.config.has_kind(row, kind, 0))
+    }
+
+    /// The program that is on the page that is open now.
+    pub fn guest_item(&self) -> Option<Rc<Item>> {
+        self.rows().iter().find_map(|row| self.config.guest_in(row))
+    }
+
+    /// Tells whether an item is on any of the pages.
+    pub fn hosts(&self, item: &str) -> bool {
+        self.config.in_panel(self.conf(), item)
+    }
+
+    /// Tells whether it is open, and nothing of it moves.
+    pub fn is_still(&self) -> bool {
+        self.to.get() == 1.0 && self.depth.get() == 1.0 && self.present() == self.body.get()
     }
 
     /// Prepares for what is on the page that is open now.
@@ -444,7 +460,7 @@ impl Panel {
     }
 
     /// The body while it goes from one size to another.
-    fn present(&self) -> Rect {
+    pub fn present(&self) -> Rect {
         let (was, body) = (self.was.get(), self.body.get());
         if was.is_empty() || was == body {
             return body;
@@ -618,6 +634,7 @@ impl Panel {
     pub fn fresh(&self) {
         self.render();
         self.compose();
+        guest::follow(self);
     }
 
     pub fn move_to(&self, to: f64) {
@@ -659,6 +676,7 @@ impl Panel {
             self.render();
         }
         self.compose();
+        guest::follow(self);
     }
 
     pub fn take_focus(&self) {
@@ -676,7 +694,9 @@ impl Panel {
         if self.to.get() != 1.0 {
             return;
         }
-        if self.focus.replace(false) && in_front() == self.window.get() {
+        self.to.set(0.0);
+        let used = guest::closing(self);
+        if self.focus.replace(false) && in_front() == self.window.get() || used {
             let before = self.before.get();
             if before != 0 && is!(IsWindow, before) {
                 activate(before);
@@ -690,6 +710,7 @@ impl Panel {
     /// Is gone at once.
     pub fn destroy(&self) {
         shell::remove(&self.name);
+        guest::gone(&self.name);
         call!(DestroyWindow, self.window.replace(0));
         if shell::panels().is_empty() {
             pictures::drop_all();
@@ -707,6 +728,7 @@ impl Panel {
                 LOOK => self.look(),
                 REFRESH => self.fresh(),
                 FILM => self.film(),
+                GUEST => guest::follow(self),
                 _ => {}
             },
             WM_MOUSE_MOVE => {
@@ -751,7 +773,7 @@ impl Panel {
             WM_KEY_DOWN => self.key(w),
             WM_CHAR => self.typed(char::from_u32(w as u32)?),
             WM_ACTIVATE => {
-                if w & 0xffff == 0 && !pretending() && self.focus.replace(false) {
+                if w & 0xffff == 0 && !pretending() && self.guest_item().is_none() && self.focus.replace(false) {
                     self.close();
                     shell::left(&self.name);
                 }
@@ -876,6 +898,7 @@ impl Panel {
         self.timer(MOVE, 10);
         self.arrive();
         self.fresh();
+        guest::opening(self);
     }
 
     /// Goes to the page so many further on, around the end.

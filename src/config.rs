@@ -609,7 +609,32 @@ impl Config {
 
     /// Gives what the rules say about a window: ignore, float or nothing.
     pub fn treat(&self, exe: &str, title: &str) -> &'static str {
-        self.rules.iter().find(|r| r.fits(exe, title)).map_or("", |r| r.action)
+        match self.rules.iter().find(|r| r.fits(exe, title)) {
+            Some(r) => r.action,
+            None if self.host_of(exe, title).is_some() => "guest",
+            None => "",
+        }
+    }
+
+    /// Finds the panel that a program belongs in, and its item there.
+    pub fn host_of(&self, exe: &str, title: &str) -> Option<(String, String)> {
+        let it = self.items.values().find(|it| it.kind == "program" && it.which.fits(exe, title))?;
+        let panel = self.panels.values().find(|conf| self.in_panel(conf, &it.name))?;
+        Some((panel.name.clone(), it.name.clone()))
+    }
+
+    /// Tells whether an item stands somewhere in a panel.
+    pub fn in_panel(&self, conf: &PanelConf, name: &str) -> bool {
+        conf.tabs.iter().flat_map(|page| &page.rows).any(|row| self.leads_to(row, name, 0))
+    }
+
+    fn leads_to(&self, row: &[String], name: &str, deep: i32) -> bool {
+        row.iter().any(|one| one == name || deep < 20 && self.items.get(one).is_some_and(|it| it.is_group() && self.leads_to(&it.inside, name, deep + 1)))
+    }
+
+    /// Gives the program that is in a row of a panel.
+    pub fn guest_in(&self, row: &[String]) -> Option<Rc<Item>> {
+        self.items.values().find(|it| it.kind == "program" && self.leads_to(row, &it.name, 0)).cloned()
     }
 
     /// The file with the first mistake, if it is not the first one.

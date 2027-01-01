@@ -90,7 +90,7 @@ const MENU_QUIT: usize = 4;
 pub const EVENT_FRONT: u32 = 0x0003;
 const EVENT_DRAG: u32 = 0x000A;
 const EVENT_DROP: u32 = 0x000B;
-const EVENT_MINIMIZE: u32 = 0x0016;
+pub const EVENT_MINIMIZE: u32 = 0x0016;
 const EVENT_BACK: u32 = 0x0017;
 const EVENT_CREATE: u32 = 0x8000;
 const EVENT_DESTROY: u32 = 0x8001;
@@ -107,6 +107,7 @@ pub struct App {
     pub manager: Manager,
     pub bar: RefCell<Option<Rc<Bar>>>,
     pub shell: shell::Shell,
+    pub guests: guest::Guests,
     pub window: Cell<usize>,
     hooks: RefCell<Vec<usize>>,
     /// How many shortcuts Windows knows.
@@ -158,6 +159,7 @@ pub fn run(path: PathBuf) {
         manager: Manager::new(config),
         bar: RefCell::default(),
         shell: shell::Shell::default(),
+        guests: guest::Guests::default(),
         window: Cell::default(),
         hooks: RefCell::default(),
         keys: Cell::default(),
@@ -238,6 +240,7 @@ impl App {
             call!(UnhookWinEvent, hook);
         }
         m.end_slide();
+        guest::end();
         m.unveil_all();
         m.keep_given();
         shell::end();
@@ -251,6 +254,7 @@ impl App {
 
     /// Is called when the list of windows or the focus changed.
     pub fn changed(&self) {
+        guest::overlook();
         let front = shell::in_use();
         let below = full_screen(front) && monitor_of(front) == primary_monitor();
         shell::make_way(below);
@@ -274,7 +278,8 @@ impl App {
         pictures::write_colours(&c);
         m.skip.borrow_mut().clear();
         m.habits.borrow_mut().clear(); // the smallest size may be another one now
-        let mut kept = m.list();
+        guest::sort();
+        let (mut kept, mut come) = (m.list(), Vec::new());
         kept.retain(|t| {
             t.known.set(false);
             t.least.set(Default::default());
@@ -289,11 +294,17 @@ impl App {
                     return false;
                 }
                 "float" => t.floating.set(true),
+                "guest" => {
+                    t.trim.drop_pieces();
+                    come.push(t.clone());
+                    return false;
+                }
                 _ => {}
             }
             true
         });
         m.tiles.replace(kept);
+        come.into_iter().for_each(guest::take);
         if !self.loaded.replace(true) {
             // Remember where the windows are before the taskbar changes, because
             // Windows moves some of them then.
@@ -470,6 +481,9 @@ impl App {
 
     pub fn event(&self, event: u32, window: usize) {
         let m = &self.manager;
+        if guest::event(event, window) {
+            return;
+        }
         match event {
             EVENT_CREATE => m.expect(window),
             EVENT_FRONT => {

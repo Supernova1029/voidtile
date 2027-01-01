@@ -14,7 +14,7 @@ here = pathlib.Path(__file__).resolve().parent
 exe = pathlib.Path(os.environ.get("VOIDTILE_EXE", here.parent / "target" / "release" / "voidtile.exe"))
 pictures = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-PARTS = ("tiling", "fresh", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "whole", "dwindle", "game", "game2", "before", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "talk", "panels", "panels2", "random1", "random2", "random3", "random4")
+PARTS = ("tiling", "fresh", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "guest", "guest2", "whole", "dwindle", "game", "game2", "before", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "talk", "panels", "panels2", "random1", "random2", "random3", "random4")
 if len(sys.argv) < 3:
     where = str(pictures) if pictures else ""
     # Not all at once: with too many desktops Windows itself gets slow. The long ones go first.
@@ -1108,6 +1108,129 @@ def test_special():
     check("after a crash, all windows are back", wait(lambda: shown() == "ABC" and all(outer(all_[n]) == before[n] for n in "ABC")), (shown(), places(), before))
 
 
+GUEST = """
+item player {
+    type = program
+    program = title:FWTEST B, Some Player
+}
+item other {
+    type = program
+    program = title:FWTEST Z, Some Program
+}
+panel player {
+    edge = right
+    width = 800
+    height = 600
+    padding = 20
+    row = player
+}
+panel other {
+    edge = left
+    width = 500
+    row = other
+}
+bind = SUPER, B, panel, player
+bind = SUPER, Z, panel, other
+"""
+
+
+def test_guest():
+    """A panel with a real program in it."""
+    extra = GUEST
+    write(settings_text + extra)
+    BINDS.extend(line for line in extra.splitlines() if line.startswith("bind ="))
+    opened.append(start(exe, "-config", conf))
+    wm = opened[-1]
+    check("starts", wait(main))
+    fill_ = lambda ns: wait(lambda: sum(area(n) for n in ns) > 0.95 * 1580 * 832)
+    said = pathlib.Path(str(state) + ".did")
+    did = lambda: said.read_text(encoding="utf-8").split("\n") if said.exists() else []
+    stage = lambda: user.FindWindowW("voidtile.stage", None)
+    top = lambda n: bool(user.GetWindowLongPtrW(all_[n], -20) & 8)
+    def inside():
+        p = panel("player")
+        if not p:
+            return False
+        a, b = outer(p), seen(all_["B"])
+        return a[0] <= b[0] and a[1] <= b[1] and b[2] <= a[2] and b[3] <= a[3] and above(all_["B"], p) and top("B") and not stage()
+    if part == "guest2":
+        return guest_wild(wm, extra, fill_, did, stage, top, inside)
+    check("its program has no tile", fill_("AC"), places())
+    front("A")
+    time.sleep(0.5)
+    key("panel, player")
+    check("a picture comes in with the panel", wait(stage, 1))
+    check("then the program is in the panel, over it", wait(inside), (panel("player") and outer(panel("player")), seen(all_["B"]), top("B"), stage()))
+    check("the others keep their places", fill_("AC"), places())
+    time.sleep(1)
+    check("it stays open while the program is in use", inside())
+    key("panel, player")
+    check("the same key takes it away", wait(lambda: not panel("player") and not stage() and not top("B")), (panel("player"), stage(), top("B")))
+    time.sleep(1)
+    check("and it stays away", not panel("player") and fill_("AC"))
+    key("panel, player")
+    wait(inside)
+    time.sleep(0.8)
+    front("C")
+    check("going to another window closes it", wait(lambda: not panel("player") and not stage() and not top("B")), panel("player"))
+    time.sleep(1)
+    front("B")
+    check("its program can call for it", wait(inside))
+    time.sleep(0.6)
+    user.ShowWindow(all_["B"], 6)
+    check("its own button for minimizing closes it", wait(lambda: not panel("player") and not stage()))
+    time.sleep(1)
+    key("panel, player")
+    check("and it comes back from there", wait(inside) and not user.IsIconic(all_["B"]), (panel("player"), seen(all_["B"])))
+    time.sleep(0.6)
+    write(settings_text + extra.replace("width = 800", "width = 700"))
+    check("new settings count at once", wait(lambda: inside() and seen(all_["B"])[2] - seen(all_["B"])[0] < 700), seen(all_["B"]))
+    time.sleep(0.6)
+    write(settings_text)
+    check("without the panel it is a tile again", wait(lambda: not panel("player") and not top("B") and apart()) and fill_("ABC"), places())
+    write(settings_text + extra)
+    check("and goes back into it", fill_("AC"), places())
+
+
+def guest_wild(wm, extra, fill_, did, stage, top, inside):
+    fill_("AC")
+    front("A")
+    time.sleep(0.8)
+    key("panel, other")
+    check("a program that isn't there is started", wait(lambda: "open Some Program" in did()))
+    check("its panel waits for it", not time.sleep(1) and panel("other"))
+    opened.append(start(sys.executable, here / "windows.py", "FWTEST Z"))
+    check("and it comes into the panel", wait(lambda: "Z" in windows() and panel("other") and not stage() and above(windows()["Z"], panel("other")) and seen(windows()["Z"])[2] <= outer(panel("other"))[2], 12), [(x, seen(x), user.IsWindowVisible(x), above(x, panel("other") or 0)) for x in [windows().get("Z")] if x] + [panel("other") and outer(panel("other")), stage()])
+    time.sleep(3)  # one that goes right away may have been a picture from before its start
+    user.PostMessageW(windows()["Z"], 0x10, 0, 0)
+    check("when it ends, its panel closes", wait(lambda: not panel("other") and not stage()))
+    import random
+    pick = random.Random(int(os.environ.get("SEED", "5")))
+    for _ in range(50):  # everything at once
+        what = pick.choice(["player", "player", "other", "front", "space", "write"])
+        if what == "front":
+            front(pick.choice("ABC"))
+        elif what == "space":
+            key(f"SUPER, {pick.choice([1, 2])}, workspace")
+        elif what == "write":
+            write(settings_text + extra.replace("edge = right", "edge = " + pick.choice(["right", "left", "top", "bottom", "middle"])))
+        else:
+            key("panel, " + what)
+        time.sleep(pick.choice([0, 0.02, 0.1, 0.4, 0.7]))
+    time.sleep(1.5)
+    check("it survives wild keys", kernel.WaitForSingleObject(wm.process, 0) != 0)
+    key("SUPER, 1, workspace")
+    front("A")
+    check("and all is calm after that", wait(lambda: not panel("player") and not stage() and not top("B")) and fill_("AC"), (panel("player"), stage(), places()))
+    key("panel, player")
+    check("and it still works", wait(inside), (panel("player"), seen(all_["B"])))
+    kernel.TerminateProcess(wm.process, 1)
+    check("after a crash, all windows are back", wait(lambda: not top("B") and all(user.IsWindowVisible(all_[n]) and outer(all_[n]) == before[n] for n in "ABC")), (places(), before))
+
+
+test_guest2 = test_guest
+
+
 def test_whole():
     extra = ["bind = SUPER, P, pin", "bind = SUPER, O, pip", "bind = SUPER, C, centerwindow"]
     write(settings_text + "\n" + "\n".join(extra) + "\n")
@@ -1362,14 +1485,14 @@ def test_panels():
         out += f"animations {{\n panel_duration = {pick([0, 100, 500])}\n curve = {pick(['0, 0, 1, 1', '0.38, 1.21, 0.22, 1', '1, -3, 0, 3'])}\n}}\n"
         items = []
         for i in range(8):
-            kind = pick(["text", "text", "ring", "slider", "line", "group", "workspaces", "windows", "start", "space", "apps", "wallpapers", "column", "calendar", "picture", "cover", "overview", "tray", "networks", "devices", "notifications", "messages", "option"])
+            kind = pick(["text", "text", "ring", "slider", "line", "group", "workspaces", "windows", "start", "space", "apps", "wallpapers", "column", "calendar", "picture", "cover", "overview", "tray", "networks", "devices", "notifications", "messages", "option", "program"])
             out += f"item i{i} {{\n type = {kind}\n"
             for line in ("text = {title}", "text = " + pick(["A", "{cpu}%\\nsecond line", "{battery}", "word " * 60, "\u00e9\u4e2d\U0001f600"]), "icon = " + pick(["wifi", "none", "e700"]), "value = " + pick(["cpu", "volume", "disk", "song_time"]),
                          f"width = {pick([0, 1, 30, 900])}", f"height = {pick([0, 1, 5, 60, 2000])}", f"padding = {pick([0, 9, 100])}", f"font_size = {pick([6, 10, 80])}", f"rounding = {pick([0, 5, 200])}",
                          f"count = {pick([0, 1, 5, 30])}", "rotate = true", "stack = true", "col.background = $surface", pick(["click = volume, +3", "click = toggle, wifi", "click = toggle, do_not_disturb", "click = colors, toggle", "click = notifications, clear", "scroll_up = brightness, +5"]), "active = " + pick(["{wifi_on}", "{light}", "{nothing|}".replace("nothing", "song")]), "hide = a, b", "hover = " + pick(names), "style = " + pick(["dots", "icons", "numbers", "signs", "double", "bars", "handle", "fit"]),
                          f"gap = {pick([0, 5, 200])}", f"thickness = {pick([1, 10, 200])}", "grow = true", "align = " + pick(["left", "right"]), f"icon_size = {pick([6, 20, 400])}", f"label_size = {pick([6, 200])}",
                          f"line_height = {pick([16, 64, 300])}", f"weight = {pick([100, 900])}", "font = " + pick(["Consolas", "Nothing Such"]), "file = " + pick([str(folder / "pictures" / "1 dusk.bmp"), str(cat), "none.png"]),
-                         "when = " + pick(["{battery}", "{cpu}"]), "setting = " + pick(["general.gaps_in", "general.border", "bar.position", "windows.sleep", "windows.volume", "windows.game_mode"]), "corners = " + pick(["top", "bottom", "none"]), "text2 = {gpu}%", "label2 = {song|none}", "value2 = ram", "icon_full = star", "icon_empty = heart", "col.knob = $error", "col.icon = $tertiary", "col.second = $deep"):
+                         "when = " + pick(["{battery}", "{cpu}"]), "program = title:FWTEST " + pick("BCZ") + ", Some Program", "setting = " + pick(["general.gaps_in", "general.border", "bar.position", "windows.sleep", "windows.volume", "windows.game_mode"]), "corners = " + pick(["top", "bottom", "none"]), "text2 = {gpu}%", "label2 = {song|none}", "value2 = ram", "icon_full = star", "icon_empty = heart", "col.knob = $error", "col.icon = $tertiary", "col.second = $deep"):
                 if dice.random() < 0.35:
                     out += " " + line + "\n"
             if kind in ("group", "column"):

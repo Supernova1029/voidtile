@@ -14,6 +14,7 @@ mod desk;
 mod expect;
 mod facts;
 mod glide;
+mod guest;
 mod item;
 mod items;
 mod json;

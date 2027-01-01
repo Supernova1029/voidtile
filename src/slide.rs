@@ -92,7 +92,10 @@ pub fn drop_picture(thumb: usize) {
 
 pub fn picture_size(thumb: usize) -> Point {
     let mut size = Point::default();
-    call!(DwmQueryThumbnailSourceSize, thumb, &mut size);
+    if thumb != 0 {
+        // Windows can hang for seconds if there is none.
+        call!(DwmQueryThumbnailSourceSize, thumb, &mut size);
+    }
     size
 }
 

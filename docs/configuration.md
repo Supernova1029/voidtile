@@ -355,6 +355,7 @@ item workspaces {
 | `notifications` | The notifications that Windows keeps. Click one to open its program, or right-click to remove it. Only in a panel |
 | `messages` | Short messages of voidtile, see [below](#messages). Only in a panel |
 | `option` | A setting that can be changed, see [below](#settings-in-a-panel). Only in a panel |
+| `program` | A real program, built into the panel, see [below](#a-program-in-a-panel). Only in a panel |
 | `space` | Nothing, to keep things apart |
 | `apps` | Search for programs. Only in a panel |
 | `wallpapers` | Choose a wallpaper. Only in a panel |
@@ -478,6 +479,37 @@ bind = $mod, M, panel, music
 
 Escape closes a panel, and so does a click somewhere else. The arrows and Tab
 go through pages, programs and wallpapers, and Enter chooses.
+
+### A program in a panel
+
+A panel can have the window of a real program in it. It slides out with the
+panel, and goes away with it.
+
+```ini
+panel spotify {
+    edge = right
+    width = 1000
+    height = 800
+    row = player
+}
+item player {
+    type = program
+    program = exe:spotify.exe, Spotify
+    text = Spotify is starting
+}
+bind = SUPER, M, panel, spotify
+```
+
+`program` says which window (as in a `windowrule`), and what to start if it isn't
+there: a name from the Start menu, or a command. That window then has no place
+among the tiles. What the item itself shows, such as `text` and `icon`, can be
+seen until the program is there.
+
+The program gets the size of the item, and fills the panel if nothing else is in
+it. Many programs have a smallest size, so make the panel large enough: Spotify
+needs about 800 pixels of the screen. If it has the same colour as the panel, the
+two look like one. One window fits in each item, and others of the same program
+float. A `windowrule` for the program comes before this.
 
 **Search for programs:** put an item of the type `apps` in a panel, and type.
 Type `>` for your own commands, which look like this:
