@@ -29,8 +29,10 @@ Click it to open the file. The wrong line is skipped, and the rest still works.
 - [colors: that fit together](#colors-that-fit-together)
 - [Several files](#several-files)
 - [bind: shortcuts](#bind-shortcuts)
-- [windowrule: leave some programs alone](#windowrule-leave-some-programs-alone)
+- [windowrule: what some programs do](#windowrule-what-some-programs-do)
 - [exec-once: start programs](#exec-once-start-programs)
+- [on: when something happens](#on-when-something-happens)
+- [voidctl: commands for scripts](#voidctl-commands-for-scripts)
 - [Examples](#examples)
 - [What is different from Hyprland](#what-is-different-from-hyprland)
 
@@ -584,7 +586,7 @@ messages {
 
 | Setting | Normally | What it does |
 | --- | --- | --- |
-| `show` | all | `notifications`, `caps_lock`, `num_lock`, `speakers`, `microphone`, `keyboard`, `charging`, `game_mode`, `do_not_disturb`, `colors`, `reload`, or `none` |
+| `show` | all | `notifications`, `caps_lock`, `num_lock`, `speakers`, `microphone`, `keyboard`, `charging`, `game_mode`, `do_not_disturb`, `colors`, `reload`, `notify` (of [voidctl](#voidctl-commands-for-scripts)), or `none` |
 | `duration` | `4000` | How many milliseconds one stays |
 
 A click takes one away. They don't come up over a game.
@@ -677,7 +679,7 @@ away.
 | --- | --- | --- | --- |
 | `movefocus` | `l` `r` `u` `d` | Go to the window on that side | Ctrl+Alt+arrow |
 | `movewindow` | `l` `r` `u` `d` | Change places with the window on that side | Ctrl+Alt+Shift+arrow |
-| `workspace` | `1` to `9`, `+1`, `-1` | Go to another workspace | Win+1 to Win+9 |
+| `workspace` | `1` to `9`, `+1`, `-1`, `previous` or `empty` | Go to another workspace, the one before, or the first without windows | Win+1 to Win+9 |
 | `movetoworkspace` | the same, or `special:name` | Take the window there, and go along | Win+Shift+1 to 9 |
 | `movetoworkspacesilent` | the same | Send the window there, and stay here | |
 | `togglespecialworkspace` | a name, or nothing | Show or hide a [special workspace](#special-workspaces) | Win+D: Discord, Win+S |
@@ -697,6 +699,8 @@ away.
 | `terminal` | | Open the terminal that `general: terminal` names | Win+T, Ctrl+Alt+Enter |
 | `app` | a name | Start a program by its name in the Start menu | |
 | `exec` | a program | Start a program | |
+| `run` | a command | Run a command or a script. Nothing of it can be seen | |
+| `focuswindow` | `exe:name.exe`, `title:some words` or `window:number` | Go to that window, wherever it is. If it is in use already, to the next one of that kind | |
 | `panel` | the name of a panel | Open or close it | |
 | `volume` | `+5`, `-5`, `40` or `mute` | Change the volume, in percent | |
 | `media` | `play`, `next`, `previous`, `stop`, `show` or `close` | Control the music. `play` also pauses. `show` goes to the window of the player, and `close` closes it. A browser stays open and only stops | |
@@ -753,15 +757,19 @@ window. Without a `special` line it starts empty, and what you open goes there.
 To use the Windows key for everything, as in Hyprland, change the first line to
 `$mod = SUPER`. Windows' own shortcuts with those keys then no longer work.
 
-## windowrule: leave some programs alone
+## windowrule: what some programs do
 
 ```ini
 windowrule = ignore, exe:discord.exe
 windowrule = float, title:Calculator
+windowrule = workspace 3 silent, exe:spotify.exe
 ```
 
 - `ignore`: never touch it, and don't show it on the bar.
 - `float`: show it on the bar, but let it lie on top wherever you put it.
+- `workspace 3`: it always opens in that workspace, and you go there too. With
+  `silent` behind it, you stay where you are. `empty` and `special:name` work as
+  well.
 - `exe:` is the name of the program, as in Task Manager under Details.
 - `title:` is any part of the title.
 
@@ -777,6 +785,103 @@ exec-once = "C:\Program Files\Mozilla Firefox\firefox.exe" https://example.com
 ```
 
 These start together with voidtile. Put the name in quotes if it has spaces.
+
+## on: when something happens
+
+```
+on = event, action, extra
+```
+
+This does something by itself: any action from [bind](#bind-shortcuts).
+
+```ini
+# videos always fill the whole screen
+on = openwindow exe:vlc.exe, fullscreen
+# your library of games, when you go to workspace 2
+on = workspace 2, exec, steam://open/library
+# your own script, each time the colours change
+on = colors, run, powershell -File "%USERPROFILE%\colours.ps1"
+```
+
+| Event | When | Value |
+| --- | --- | --- |
+| `openwindow` | A window opened | |
+| `closewindow` | It was closed | |
+| `activewindow` | You went to another window | |
+| `windowtitle` | The title of a window changed | |
+| `movewindow` | A window went to another workspace | the workspace, such as `3` or `special:chat` |
+| `changefloatingmode` | It left the tiling, or came back | `on` or `off` |
+| `fullscreen` | It fills the screen, or stopped that | `2` the whole screen, `1` all but the bar, `0` |
+| `pin` | It was pinned, or not any more | `on` or `off` |
+| `workspace` | You went to another workspace | its number |
+| `activespecial` | A special workspace came or went | its name, or nothing |
+| `colors` | The colours are light or dark now | `light` or `dark` |
+| `pause` | The tiling was paused, or goes on | `on` or `off` |
+| `configreloaded` | The settings were read again | |
+| `quit` | voidtile ends. Only for `run` | |
+
+After the event you can say which ones you mean: `exe:` or `title:` for those
+about a window, as in a `windowrule`, or a value. Actions for a window then work
+on the window that it is about, not on the one in use.
+
+**Scripts** for `run` find out more in these variables: `VOIDTILE_EVENT`,
+`VOIDTILE_VALUE`, `VOIDTILE_WINDOW`, `VOIDTILE_EXE`, `VOIDTILE_TITLE` and
+`VOIDTILE_WORKSPACE`. In PowerShell that is `$env:VOIDTILE_TITLE`. Don't write
+`%VOIDTILE_TITLE%` into the command itself: a web page chooses its own title, and
+could put a command into it.
+
+A line that causes itself, such as one that opens a window for each new window,
+is stopped after a few times, and the bar tells you.
+
+## voidctl: commands for scripts
+
+`voidctl.exe` is a small program that tells voidtile what to do, like `hyprctl`.
+It is next to voidtile on the download page.
+
+```
+voidctl dispatch workspace 2
+voidctl dispatch exe:spotify.exe movetoworkspace 4
+voidctl keyword general:gaps_in 20
+voidctl notify "Done" "The video is ready"
+voidctl clients
+```
+
+| Command | What it does |
+| --- | --- |
+| `dispatch` | Any action from [bind](#bind-shortcuts), with a space instead of a comma. With `window:number` or `exe:name.exe` in front of it, for that window |
+| `keyword` | Changes a setting at once, until the file is read again: `section:name value`. Lines without a section work too: `keyword bind SUPER, K, killactive` |
+| `getoption` | What a setting is now: `getoption general:gaps_in` |
+| `notify` | Shows a short message: a title, and more words |
+| `reload` | Reads the settings again |
+| `clients`, `activewindow` | All windows, or the one in use |
+| `workspaces`, `activeworkspace` | The workspaces with windows, or the one on the screen |
+| `monitors` | The screens |
+| `configerrors` | The mistakes in the settings |
+| `version` | Of the voidtile that runs |
+| `events` | The [events](#on-when-something-happens) as they happen, one line for each, until you stop it |
+
+The answers are JSON, so PowerShell can work with them. This closes all windows
+of Notepad:
+
+```powershell
+foreach ($w in voidctl clients | ConvertFrom-Json | % { $_ }) {
+    if ($w.exe -eq "notepad.exe") { voidctl dispatch window:$($w.window) killactive }
+}
+```
+
+And this does something with each event:
+
+```powershell
+voidctl events | % { $e = $_ | ConvertFrom-Json; "$($e.event) $($e.title)" }
+```
+
+If something is wrong, the program ends with 1 and says why.
+
+`voidtile.exe` understands the same commands. Use that one for a shortcut or
+another program that isn't a terminal: no window of a terminal comes up then.
+
+Only programs of the same user on the same computer can use this. If voidtile
+runs as administrator, `voidctl` has to as well.
 
 ## Examples
 

@@ -99,6 +99,10 @@ the next start that is called `crash-before.txt`.
 
 `voidtile.exe quit` stops it, and `voidtile.exe reload` reads the settings again.
 
+**For scripts:** `voidctl.exe` tells voidtile what to do and what is going on, as
+in `voidctl dispatch workspace 2` or `voidctl clients`. It is optional. See
+[the commands](docs/configuration.md#voidctl-commands-for-scripts).
+
 **One shortcut for on and off:** `voidtile.exe toggle` starts it, or stops it if
 it runs. Make a shortcut to that in the Start menu folder, and give it a key
 under *Properties > Shortcut key*.

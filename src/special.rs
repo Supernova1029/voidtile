@@ -40,12 +40,21 @@ impl Manager {
         FIRST_SPECIAL + at as i32
     }
 
-    /// Gives the special workspace that a new window belongs to, if we just
-    /// started its program for that. Some show a small window first.
+    /// Gives the workspace that a new window belongs to, or 0: a special one, if we
+    /// just started its program for that, or what the settings say. Some show a
+    /// small window first.
     pub fn home(&self, exe: &str, title: &str) -> i32 {
         let c = self.config();
         let called = |name: &str| self.called.borrow().get(name).is_some_and(|at| at.elapsed() < Duration::from_secs(60));
-        c.belong.iter().find(|one| one.which.fits(exe, title) && called(&one.name)).map_or(0, |one| self.special_of(&one.name))
+        if let Some(one) = c.belong.iter().find(|one| one.which.fits(exe, title) && called(&one.name)) {
+            return self.special_of(&one.name);
+        }
+        c.lives.iter().find(|one| one.which.fits(exe, title) && !self.paused.get()).map_or(0, |one| self.number(&one.workspace))
+    }
+
+    /// Tells whether the user goes along with a new window to its workspace.
+    pub fn follows(&self, exe: &str, title: &str) -> bool {
+        self.ready.get() && self.config().lives.iter().find(|one| one.which.fits(exe, title)).is_some_and(|one| !one.silent)
     }
 
     pub fn toggle_special(&self, name: &str) {

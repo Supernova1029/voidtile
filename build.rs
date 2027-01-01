@@ -5,5 +5,8 @@
 fn main() {
     let gnu = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "gnu");
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rustc-link-arg-bins={}", if gnu { "-Wl,--major-subsystem-version=6,--minor-subsystem-version=2" } else { "/SUBSYSTEM:WINDOWS,6.2" });
+    println!(
+        "cargo:rustc-link-arg-bin=voidtile={}",
+        if gnu { "-Wl,--major-subsystem-version=6,--minor-subsystem-version=2" } else { "/SUBSYSTEM:WINDOWS,6.2" }
+    );
 }

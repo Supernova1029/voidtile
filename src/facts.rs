@@ -8,7 +8,7 @@ use crate::item::Item;
 use crate::media::now_playing;
 use crate::sensors::*;
 use crate::when::*;
-use crate::words::{split_up, Piece};
+use crate::words::{filled, split_up, Piece};
 use crate::{call, connect, notices, shell, sound};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -338,11 +338,28 @@ fn output_of(it: &Item) -> String {
     o.text.clone()
 }
 
+/// A command that nobody sees.
+fn command(line: &str) -> Command {
+    let mut work = Command::new("cmd.exe");
+    work.raw_arg(format!("/s /c \"{line}\"")).creation_flags(0x08000000).stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::null());
+    work
+}
+
+/// Starts a command and lets it go on by itself. It finds more to know in its
+/// environment.
+pub fn start_alone(line: &str, known: &[(&'static str, String)]) {
+    let _ = command(line).current_dir(filled("%USERPROFILE%")).envs(known.iter().map(|(name, value)| (*name, value))).spawn();
+}
+
+/// The same, without making anybody wait.
+pub fn run_alone(line: &str, known: Vec<(&'static str, String)>) {
+    let line = line.to_string();
+    beside(move || start_alone(&line, &known));
+}
+
 /// Runs a command, and gives what it prints. It has 20 seconds for that.
 fn run(line: &str) -> Option<String> {
-    let mut work = Command::new("cmd.exe");
-    work.raw_arg(format!("/s /c \"{line}\"")).creation_flags(0x08000000).stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped());
-    let mut child = work.spawn().ok()?;
+    let mut child = command(line).stdout(Stdio::piped()).spawn().ok()?;
     let mut from = child.stdout.take()?;
     // What it started may still hold the line when it is done itself, so another
     // thread reads.

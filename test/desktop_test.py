@@ -14,7 +14,7 @@ here = pathlib.Path(__file__).resolve().parent
 exe = pathlib.Path(os.environ.get("VOIDTILE_EXE", here.parent / "target" / "release" / "voidtile.exe"))
 pictures = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-PARTS = ("tiling", "fresh", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "whole", "dwindle", "game", "game2", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "panels", "panels2", "random1", "random2", "random3", "random4")
+PARTS = ("tiling", "fresh", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "whole", "dwindle", "game", "game2", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "talk", "panels", "panels2", "random1", "random2", "random3", "random4")
 if len(sys.argv) < 3:
     where = str(pictures) if pictures else ""
     # Not all at once: with too many desktops Windows itself gets slow. The long ones go first.
@@ -1466,6 +1466,120 @@ def test_toggle():
         opened.append(start(exe, "-config", conf, "toggle"))
         check("and off again", wait(lambda: not main() and not bar()))
         check("with every window where it was", wait(lambda: all(outer(all_[n]) == before[n] for n in "ABC")), (before, [outer(h) for h in all_.values()]))
+
+
+def test_talk():
+    """voidctl, and the lines with on."""
+    os.environ.pop("VOIDTILE_EXE", None)  # commands get one with that name
+    ctl = pathlib.Path(os.environ.get("VOIDCTL_EXE", exe.with_name("voidctl.exe")))
+    script = folder / "said.py"  # what a command gets to know
+    script.write_text(f"import os\nopen(r'{folder / 'said.txt'}', 'a', encoding='utf-8').write(ascii([os.environ.get('VOIDTILE_' + n) for n in ('EVENT', 'EXE', 'TITLE', 'VALUE')]) + chr(10))", encoding="utf-8")
+    tell = f'run, "{python}" "{script}"'
+    write(settings_text + f"""
+windowrule = workspace 4 silent, title:fwtest d
+windowrule = workspace 5, title:fwtest e
+on = openwindow title:fwtest f, movetoworkspacesilent, 6
+on = openwindow title:fwtest d, {tell}
+on = workspace 3, {tell}
+on = pause, pause
+on = quit, {tell}
+bind = $mod, F1, workspace, 1
+""")
+    count = 0
+
+    def ask(*words, program=ctl):  # through a real cmd, on this desktop
+        nonlocal count
+        count += 1
+        out, err, end = (folder / f"{count}.{one}" for one in ("out", "err", "end"))
+        batch = folder / f"{count}.cmd"
+        batch.write_text(f'@"{program}" {subprocess.list2cmdline(words)} > "{out}" 2> "{err}"\n@echo %errorlevel% > "{end}"\n', encoding="utf-8")
+        opened.append(start("cmd.exe", "/c", batch))
+        wait(lambda: end.exists() and end.read_text().strip(), 15)
+        time.sleep(0.05)
+        return int(end.read_text() or -1), out.read_text(encoding="utf-8").strip(), err.read_text(encoding="utf-8").strip()
+
+    code, out, err = ask("version")
+    check("without voidtile it says so", code == 1 and "isn't running" in err, (code, out, err))
+    run()
+    front("A")
+    time.sleep(0.5)
+    check("it knows its version", ask("version")[:2] == (0, re.search('version = "(.*)"', (here.parent / "Cargo.toml").read_text()).group(1)))
+    check("voidtile.exe can do that too", ask("version", program=exe)[1] == ask("version")[1])
+    code, out, err = ask("clients")
+    clients = {one["title"][7:]: one for one in json.loads(out or "[]")}
+    check("it lists the windows", sorted(clients) == ["A", "B", "C"] and all(clients[n]["window"] == all_[n] and tuple(clients[n]["at"]) == seen(all_[n])[:2] for n in clients), (out, err, places()))
+    check("and which one is in use", json.loads(ask("activewindow")[1])["title"] == "FWTEST A" and [n for n in clients if clients[n]["active"]] == ["A"])
+    check("and the screen", json.loads(ask("monitors")[1])[0]["size"] == [user.GetSystemMetrics(0), user.GetSystemMetrics(1)])
+    check("there are no mistakes", all("another program" in one for one in json.loads(ask("configerrors")[1])), ask("configerrors"))  # other tests have the same shortcuts
+    check("a wrong command says why", ask("dance")[0] == 1 and "no command" in ask("dance")[2])
+    check("and a wrong action", "action" in ask("dispatch", "dance")[2] and "can't use" in ask("dispatch", "workspace", "12")[2] and "no panel" in ask("dispatch", "panel", "x")[2])
+
+    events = folder / "events.txt"
+    (folder / "events.cmd").write_text(f'@"{ctl}" events > "{events}"\n')
+    opened.append(start("cmd.exe", "/c", folder / "events.cmd"))
+    time.sleep(0.6)
+    happened = lambda: [json.loads(line) for line in events.read_text(encoding="utf-8").splitlines() if line.endswith("}")]
+    names = lambda: [e["event"] for e in happened()]
+
+    gaps = lambda: min(abs(a[0] - b[2]) for a in places().values() for b in places().values() if a is not b)
+    check("keyword changes a setting", ask("keyword", "general:gaps_in", "40")[0] == 0 and wait(lambda: gaps() == 40) and ask("getoption", "general:gaps_in")[1] == "40", places())
+    check("a wrong one changes nothing", "whole number" in ask("keyword", "general:gaps_in", "many")[2] and ask("getoption", "general:gaps_in")[1] == "40")
+    check("the file stays as it is", "gaps_in = 40" not in read())
+    check("reload forgets it", ask("reload")[0] == 0 and wait(lambda: gaps() == 8), places())
+    check("and tells who listens", wait(lambda: "configreloaded" in names()), names())
+
+    check("dispatch goes to a workspace", ask("dispatch", "workspace", "3")[0] == 0 and wait(lambda: not user.IsWindowVisible(all_["A"])))
+    said = lambda: (folder / "said.txt").read_text(encoding="utf-8").splitlines() if (folder / "said.txt").exists() else []
+    check("a command runs for workspace 3", wait(lambda: "['workspace', None, None, '3']" in said()), said())
+    check("no window is in use there", "No window" in ask("dispatch", "killactive")[2])
+    check("a window comes from another workspace", ask("dispatch", f"window:{all_['B']}", "movetoworkspace", "3")[0] == 0 and wait(lambda: user.IsWindowVisible(all_["B"]) and area("B") > 0.9 * 1580 * 832), places())
+    check("some things need it on the screen", "another workspace" in ask("dispatch", f"window:{all_['A']}", "togglefloating")[2])
+    ask("dispatch", "workspace", "previous")
+    check("previous goes back", wait(lambda: user.IsWindowVisible(all_["A"]) and not user.IsWindowVisible(all_["B"])))
+    ask("dispatch", "workspace", "empty")
+    check("empty has no windows", json.loads(ask("activeworkspace")[1]) == {"workspace": "2", "windows": 0, "shown": True}, ask("activeworkspace"))
+    ask("dispatch", "focuswindow", "title:fwtest b")
+    check("focuswindow goes to the window", wait(lambda: user.IsWindowVisible(all_["B"])) and json.loads(ask("activewindow")[1])["title"] == "FWTEST B")
+    ask("dispatch", "workspace", "1")
+    time.sleep(0.8)
+
+    where = lambda h: {one["window"]: one["workspace"] for one in json.loads(ask("clients")[1])}.get(h)
+
+    def opens(title):
+        late = folder / "late.py"
+        late.write_text(LATE, encoding="utf-8")
+        opened.append(start(python, late, f"FWTEST {title}", 0.1))
+        find = lambda: next((h for n, h in windows().items() if n.startswith(title[0])), None)
+        wait(find, 15)
+        time.sleep(1.5)
+        return find()
+
+    did = pathlib.Path(str(state) + ".did")
+    hidden = lambda: did.read_text(encoding="utf-8").split("\n").count("veil") if did.exists() else 0
+    was = hidden()
+    d = opens("D \u00e9 \" & echo")
+    check("a rule sends a new window to another workspace", where(d) == "4" and not user.IsWindowVisible(d) and user.IsWindowVisible(all_["A"]), where(d))
+    check("and hides it on its way", hidden() > was)
+    e = opens("E")
+    check("a rule without silent goes along", where(e) == "5" and user.IsWindowVisible(e) and not user.IsWindowVisible(all_["A"]) and seen(e)[2] - seen(e)[0] > 1500, (where(e), seen(e)))
+    ask("dispatch", "workspace", "1")
+    f = opens("F")
+    check("a line with on can move it too", where(f) == "6" and not user.IsWindowVisible(f) and user.IsWindowVisible(all_["A"]), where(f))
+    check("its command knows the title, whatever that is", wait(lambda: any("openwindow" in line and "\\xe9 \" & echo" in line for line in said())), said())
+    check("and who listens as well", any(e["event"] == "openwindow" and e["title"] == "FWTEST D \u00e9 \" & echo" for e in happened()) and "\\u00e9" in events.read_text(encoding="utf-8"), happened())
+    check("closing it can be heard", ask("dispatch", f"window:{d}", "killactive")[0] == 0 and wait(lambda: names()[-1] == "closewindow"), names())
+
+    ask("dispatch", "pause")  # with that line above, this goes on for ever
+    check("a line that causes itself is stopped", wait(lambda: "too often" in ask("configerrors")[1], 15), ask("configerrors"))
+    check("and the rest still works", ask("version")[0] == 0 and names().count("pause") > 20, names())
+    used, reserved = memory(opened[1].id)
+    asks = [start(ctl, "clients") for _ in range(30)]  # all at once
+    opened.extend(asks)
+    check("many can ask at once", all(kernel.WaitForSingleObject(one.process, 8000) == 0 for one in asks) and ask("version")[0] == 0)
+    ask("dispatch", "panic")
+    check("it quits when told", wait(lambda: not main()))
+    check("and a command runs at the end", wait(lambda: "['quit', None, None, '']" in said()), said())
+    check("every window is where it was", wait(lambda: all(outer(all_[n]) == before[n] for n in "ABC")), (before, places()))
 
 
 def test_tray():

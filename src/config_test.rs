@@ -57,7 +57,15 @@ fn mistakes() {
         ("bind = CTRL, Q, explode", "the action"),
         ("bind = CTRL, Q, movefocus, x", "can't use \"x\""),
         ("bind = CTRL", "the key"),
-        ("windowrule = hug, exe:a.exe", "ignore or float"),
+        ("windowrule = hug, exe:a.exe", "ignore, float or workspace"),
+        ("windowrule = workspace 12, exe:a.exe", "can't use \"12\" as a workspace"),
+        ("windowrule = workspace 2, a.exe", "must end with"),
+        ("on = rain, pause", "doesn't know \"rain\", only openwindow"),
+        ("on = openwindow", "the action"),
+        ("on = openwindow 3, pause", "can't use \"3\" after openwindow"),
+        ("on = workspace exe:a.exe, pause", "can't use"),
+        ("on = quit, panel, nowhere", "there is no panel"),
+        ("bind = CTRL, Q, focuswindow, firefox", "can't use \"firefox\""),
         ("windowrule = float, a.exe", "must end with"),
         ("general {\n col.active_border = red\n}", "must be a colour"),
         ("part = start", "outside of a section"),
@@ -65,6 +73,27 @@ fn mistakes() {
         let all = problems(&parse(text));
         assert!(all.len() == 1 && all[0].contains(want), "{text:?} gave {all:?}, wanted {want:?}");
     }
+}
+
+#[test]
+fn hooks_and_more() {
+    let c = parse("on = openwindow exe:Discord.exe, movetoworkspacesilent, 3\non = movewindow special:chat, run, a.cmd x, y\non = colors light, panel, start");
+    assert_eq!(problems(&c), Vec::<String>::new());
+    let all: Vec<_> = c.hooks.iter().map(|one| (one.event, one.which.exe.as_str(), one.value.as_str(), one.act.action, one.act.more.as_str())).collect();
+    let want = [
+        ("openwindow", "discord.exe", "", "movetoworkspacesilent", "3"),
+        ("movewindow", "", "special:chat", "run", "a.cmd x, y"),
+        ("colors", "", "light", "panel", "start"),
+    ];
+    assert_eq!(all, want);
+    let c = parse("windowrule = workspace 3, exe:A.exe\nwindowrule = workspace special:chat silent, title:b\nwindowrule = float, exe:a.exe");
+    assert_eq!((problems(&c).len(), c.rules.len()), (0, 1));
+    assert_eq!(c.lives.iter().map(|one| (one.workspace.as_str(), one.silent)).collect::<Vec<_>>(), [("3", false), ("special:chat", true)]);
+    let now = |text: &str, name: &str| parse_for(text, Path::new(""), name).1;
+    assert_eq!(now("", "general:gaps_in").as_deref(), Some("8"));
+    assert_eq!(now("$a = 3\ngeneral {\n gaps_in = $a\n}\ngeneral {\n gaps_in = 4 # b\n}", "general:gaps_in").as_deref(), Some("4"));
+    assert_eq!(now("item x {\n text = y\n}", "item x:text").as_deref(), Some("y"));
+    assert_eq!((now("", "general:nothing"), now("", "")), (None, None));
 }
 
 #[test]
@@ -166,6 +195,8 @@ fn documentation() {
     all_options().for_each(|o| need(o.name));
     ACTIONS.iter().chain(ITEM_KINDS).chain(&COLOUR_NAMES).for_each(|name| need(name));
     KEYS.iter().for_each(|(name, _)| need(name));
+    EVENTS.iter().for_each(|(name, ..)| need(name));
+    MESSAGE_KINDS.iter().for_each(|name| need(name));
     GLYPHS.iter().for_each(|(name, _)| need(name));
     FACTS.iter().for_each(|name| need(&format!("{{{name}}}")));
     parse("").items.keys().filter(|name| !name.starts_with("own_")).for_each(|name| need(name));

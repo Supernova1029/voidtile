@@ -11,8 +11,9 @@ use crate::manager::*;
 use crate::notices::say;
 use crate::state::put_back;
 use crate::taskbar::*;
+use crate::tile::Tile;
 use crate::win32::*;
-use crate::words::{cut, filled};
+use crate::words::{cut, filled, Done};
 use crate::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::path::{Path, PathBuf};
@@ -73,6 +74,14 @@ const MSG_NOW: u32 = WM_APP + 20;
 /// And it is hidden until it is in its place.
 pub const MSG_VEIL: u32 = WM_APP + 21;
 
+/// Somebody asks something, see talk.
+pub const MSG_ASKED: u32 = WM_APP + 22;
+/// There is something to do because of what happened.
+pub const MSG_DUE: u32 = WM_APP + 23;
+
+/// Go to a window in another workspace.
+pub const MSG_GO: u32 = WM_APP + 24;
+
 const MENU_SETTINGS: usize = 1;
 const MENU_FILE: usize = 2;
 const MENU_PAUSE: usize = 3;
@@ -117,6 +126,9 @@ pub struct App {
     plugged: Cell<u8>,
     /// How bright the screen should be, once it is known.
     light: RefCell<Vec<String>>,
+    /// Settings that only count until the file is read again: what they are for,
+    /// and how they are written.
+    extra: RefCell<Vec<(String, String)>>,
     // The window in front is watched more closely, see watch.
     watcher: Cell<usize>,
     watched: Cell<usize>,
@@ -158,6 +170,7 @@ pub fn run(path: PathBuf) {
         tell: Cell::default(),
         plugged: Cell::default(),
         light: RefCell::default(),
+        extra: RefCell::default(),
         watcher: Cell::default(),
         watched: Cell::default(),
         shape: Cell::default(),
@@ -203,6 +216,7 @@ impl App {
         REREAD.store(call!(CreateEventW, 0, 0, 0, 0), Relaxed);
         let path = self.path.clone();
         beside(move || watch_file(path));
+        beside(talk::serve);
         for line in &self.config().start {
             self.exec(line);
         }
@@ -219,6 +233,7 @@ impl App {
             }
         }
         ENDING.store(true, Relaxed);
+        talk::end();
         for hook in self.hooks.take().into_iter().chain([self.watcher.get()]).filter(|hook| *hook != 0) {
             call!(UnhookWinEvent, hook);
         }
@@ -241,6 +256,13 @@ impl App {
         shell::make_way(below);
         if let Some(bar) = self.bar() {
             bar.make_way(below);
+            bar.redraw();
+        }
+        talk::notice();
+    }
+
+    pub fn redraw_bar(&self) {
+        if let Some(bar) = self.bar() {
             bar.redraw();
         }
     }
@@ -563,6 +585,7 @@ impl App {
             }
             MSG_RELOAD => {
                 self.tell.set(true);
+                self.extra.take();
                 set_timer(TIMER_RELOAD, 80);
             }
             MSG_FRONT if pretending() => activate(l),
@@ -587,6 +610,14 @@ impl App {
                 self.now();
             }
             MSG_NOW => self.timer(TIMER_UPDATE),
+            MSG_ASKED => talk::handle(),
+            MSG_DUE => talk::do_due(),
+            MSG_GO => {
+                if let Some(t) = m.find(w).filter(|t| !m.on(t)) {
+                    m.go_to(t.workspace.get());
+                    activate(w);
+                }
+            }
             MSG_SWITCH => switcher::key(w, l == 1),
             MSG_BACKDROP => m.arrived(),
             MSG_SAY => notices::say_changes(),
@@ -724,9 +755,8 @@ impl App {
                         t.exe.replace(program_in(t.window, t.process)); // what is in it may come later
                     }
                 }
-                if let Some(bar) = self.bar() {
-                    bar.redraw();
-                }
+                self.redraw_bar();
+                talk::notice();
             }
             TIMER_RELOAD => {
                 kill_timer(which);
@@ -763,15 +793,59 @@ impl App {
             return;
         };
         self.tries.set(0);
-        let c = config_from(&self.path, &text);
+        self.put_to_use(config_from(&self.path, &text, &self.extra_text()));
+        if self.tell.replace(false) {
+            talk::settings_read();
+            if !self.config().has_problems() {
+                say("reload", "settings", "Settings read again", "");
+            }
+        }
+    }
+
+    fn put_to_use(&self, c: Config) {
         if c.share != self.config().share {
             self.manager.share.set(c.share);
         }
         self.manager.config.replace(Rc::new(c));
         self.apply();
-        if self.tell.replace(false) && !self.config().has_problems() {
-            say("reload", "settings", "Settings read again", "");
+    }
+
+    fn extra_text(&self) -> String {
+        self.extra.borrow().iter().map(|(_, text)| text.as_str()).collect()
+    }
+
+    /// Changes a setting until the file is read again: general:gaps_in, or a word
+    /// that stands outside of the sections, such as bind.
+    pub fn keyword(&self, name: &str, value: &str) -> Done {
+        if name == "exec-once" {
+            return Err("That only counts at the start. Use: dispatch exec".into());
         }
+        let text = match name.rsplit_once(':') {
+            Some((section, key)) => format!("{section} {{\n{key} = {value}\n}}\n"),
+            None => format!("{name} = {value}\n"),
+        };
+        let file = read_text(&self.path).map_err(|why| why.to_string())?;
+        let before = self.extra.borrow().clone();
+        // The new value takes the place of the last one, but some can be there
+        // more than once.
+        let once = name.contains(':') && !["panel ", "animations:", "colors:"].iter().any(|one| name.starts_with(one));
+        self.extra.borrow_mut().retain(|(one, _)| !once || one != name);
+        self.extra.borrow_mut().push((name.to_string(), text));
+        let c = config_from(&self.path, &file, &self.extra_text());
+        let old = self.config();
+        let wrong = c.problems.borrow().iter().find(|one| !old.problems.borrow().contains(one)).cloned();
+        if let Some(wrong) = wrong {
+            self.extra.replace(before);
+            return Err(wrong.split_once(": ").map_or(wrong.clone(), |(_, why)| why.to_string()));
+        }
+        self.put_to_use(c);
+        Ok(())
+    }
+
+    /// Gives the value of a setting, such as general:gaps_in.
+    pub fn option_now(&self, name: &str) -> Option<String> {
+        let text = read_text(&self.path).unwrap_or_default() + "\n" + &self.extra_text();
+        parse_for(&text, self.path.parent().unwrap_or(Path::new("")), name).1
     }
 
     /// Gives the focus to the window under the mouse, once it stays there.
@@ -787,9 +861,16 @@ impl App {
 
     /// Does what belongs to a shortcut or a click.
     pub fn act(&self, b: &Bind) {
+        let _ = self.try_act(b, None);
+    }
+
+    /// Does that, for the window in use or for another one, and tells what is in
+    /// the way.
+    pub fn try_act(&self, b: &Bind, target: Option<&Tile>) -> Done {
         let more = b.more.as_str();
         match b.action {
             "exec" => self.exec(more),
+            "run" => facts::run_alone(more, Vec::new()),
             "app" => self.open_app(more),
             "terminal" => self.terminal(),
             "settings" => settings::open(),
@@ -810,13 +891,14 @@ impl App {
             }
             "startmenu" => self.start_menu(more),
             "switch" => switcher::switch_windows(more),
+            _ if self.manager.paused.get() => return Err("Tiling is paused.".into()),
             _ => {
-                if !self.manager.paused.get() {
-                    self.manager.act(b.action, more);
-                    set_timer(TIMER_SETTLE, 150);
-                }
+                let done = self.manager.act(b.action, more, target);
+                set_timer(TIMER_SETTLE, 150);
+                return done;
             }
         }
+        Ok(())
     }
 
     fn media(&self, what: &str) {

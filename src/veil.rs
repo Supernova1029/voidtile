@@ -268,10 +268,8 @@ impl Manager {
             return;
         }
         let home = self.home(&exe, &title);
-        if home != 0 && home != self.workspace.get() && home != self.special.get() {
-            return; // it goes away anyway
-        }
-        if self.covered(window) {
+        let here = home == 0 || home == self.workspace.get() || home == self.special.get();
+        if here && self.covered(window) {
             return;
         }
         set_veiled(window, true);
@@ -320,7 +318,10 @@ impl Manager {
             return true;
         }
         let Some(t) = t else { return false };
-        if t.floating.get() || t.whole.get() || t.waiting.get() || t.fixed.get() || !self.on(&t) || t.full() {
+        if !self.on(&t) {
+            return !t.is_visible(); // or it would flash up before it goes
+        }
+        if t.floating.get() || t.whole.get() || t.waiting.get() || t.fixed.get() || t.full() {
             return true;
         }
         let slot = t.slot.get();

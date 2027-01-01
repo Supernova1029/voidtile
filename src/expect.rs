@@ -74,7 +74,13 @@ impl Manager {
         }
         let workspace = if self.special.get() != 0 { self.special.get() } else { self.workspace.get() };
         let home = self.home(&exe, &title);
-        if home != 0 && home != workspace || self.covered(0) {
+        if home != 0 && home != workspace {
+            // Nobody should see it before it goes there.
+            self.awaited.borrow_mut().insert(window);
+            await_window(window, Rect::default());
+            return;
+        }
+        if self.covered(0) {
             return;
         }
         let t = Tile { window, process, exe: exe.into(), title: RefCell::new(title.into()), ..Tile::default() };

@@ -106,7 +106,7 @@ macro_rules! procs {
 procs! {
     "user32.dll":
         AllowSetForegroundWindow AppendMenuW BeginPaint CallNextHookEx ChangeWindowMessageFilterEx CopyIcon CreatePopupMenu CreateWindowExW DefWindowProcW DestroyIcon DestroyMenu DestroyWindow DispatchMessageW DrawIconEx
-        DrawTextW EndPaint EnumWindows FindWindowW FindWindowExW GetAsyncKeyState GetAncestor GetClassLongPtrW GetClassNameW GetClientRect GetCursorPos GetDoubleClickTime
+        DrawTextW EndPaint EnumWindows FindWindowW FindWindowExW GetAsyncKeyState GetAncestor GetClassLongPtrW GetClassNameW GetClientRect GetCursorPos GetDoubleClickTime EnumDisplayMonitors
         GetDpiForSystem GetForegroundWindow GetKeyState GetKeyboardLayout GetMessageW GetMonitorInfoW GetWindow GetWindowLongPtrW GetWindowPlacement GetWindowRect GetWindowTextW
         GetWindowThreadProcessId InvalidateRect IsHungAppWindow IsIconic IsWindow IsWindowVisible IsZoomed KillTimer LoadCursorW LoadIconW LockWorkStation
         MessageBoxW MonitorFromPoint MonitorFromWindow PostMessageW PostQuitMessage PrintWindow RegisterClassExW RegisterHotKey RegisterWindowMessageW
@@ -118,9 +118,9 @@ procs! {
         AddFontResourceExW BitBlt CreateCompatibleDC CreateDIBSection CreateFontW DeleteDC DeleteObject GdiFlush GetDIBits GetObjectW
         GetTextExtentPoint32W RemoveFontResourceExW SelectObject SetBkMode SetTextColor TextOutW;
     "kernel32.dll":
-        CloseHandle CreateEventW GetProcessHeap HeapCompact CreateMutexW FindCloseChangeNotification FindFirstChangeNotificationW FindNextChangeNotification GetDiskFreeSpaceExW DeviceIoControl
+        AttachConsole CloseHandle ConnectNamedPipe CreateEventW CreateNamedPipeW GetProcessHeap HeapCompact CreateMutexW FindCloseChangeNotification FindFirstChangeNotificationW FindNextChangeNotification GetDiskFreeSpaceExW DeviceIoControl
         FileTimeToSystemTime GetLocaleInfoW GetLocalTime SystemTimeToTzSpecificLocalTime
-        GetModuleHandleW GetSystemPowerStatus GetSystemTimes GetTickCount64 GlobalMemoryStatusEx LocalFree OpenProcess QueryFullProcessImageNameW SetEvent
+        GetModuleHandleW GetSystemPowerStatus GetSystemTimes GetTickCount64 GlobalMemoryStatusEx LocalFree OpenProcess QueryFullProcessImageNameW SetEvent GetStdHandle SetStdHandle
         SetProcessWorkingSetSize SetUnhandledExceptionFilter WaitForMultipleObjects WaitForSingleObject;
     "dwmapi.dll":
         DwmFlush DwmGetWindowAttribute DwmQueryThumbnailSourceSize DwmRegisterThumbnail DwmSetWindowAttribute DwmUnregisterThumbnail
@@ -135,7 +135,7 @@ procs! {
         PowerGetActiveScheme PowerGetEffectiveOverlayScheme PowerReadACValueIndex PowerSetActiveOverlayScheme PowerSetActiveScheme
         PowerWriteACValueIndex PowerWriteDCValueIndex SetSuspendState;
     "advapi32.dll":
-        RegGetValueW RegSetKeyValueW;
+        ConvertStringSecurityDescriptorToSecurityDescriptorW RegGetValueW RegSetKeyValueW;
     "ntdll.dll":
         RtlGetVersion;
     "shell32.dll":
@@ -371,6 +371,18 @@ pub fn monitor_of(window: usize) -> usize {
 
 pub fn primary_monitor() -> usize {
     call!(MonitorFromPoint, 0, 1)
+}
+
+/// All screens, the main one first.
+pub fn all_monitors() -> Vec<usize> {
+    extern "system" fn each(monitor: usize, _dc: usize, _at: usize, to: &mut Vec<usize>) -> i32 {
+        to.push(monitor);
+        1
+    }
+    let (mut all, main) = (Vec::new(), primary_monitor());
+    call!(EnumDisplayMonitors, 0, 0, each as *const (), &mut all);
+    all.sort_by_key(|one| *one != main);
+    all
 }
 
 pub fn about_monitor(monitor: usize) -> MonitorInfo {

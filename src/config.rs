@@ -24,8 +24,8 @@ const EXAMPLES: &[(&str, &str)] = &[("builtin:drawers", include_str!("../example
 /// The parts of Windows that we have our own for.
 pub const PARTS: [&str; 6] = ["start", "switcher", "volume", "quick", "notifications", "power"];
 
-pub const MESSAGE_KINDS: [&str; 11] =
-    ["caps_lock", "num_lock", "speakers", "microphone", "keyboard", "charging", "game_mode", "do_not_disturb", "colors", "reload", "notifications"];
+pub const MESSAGE_KINDS: [&str; 12] =
+    ["caps_lock", "num_lock", "speakers", "microphone", "keyboard", "charging", "game_mode", "do_not_disturb", "colors", "reload", "notifications", "notify"];
 
 // The numbers that Hyprland uses.
 pub const BUTTON_LEFT: u32 = 272;
@@ -71,6 +71,27 @@ pub struct Belongs {
     pub name: String,
     pub which: Rule,
     pub start: String,
+}
+
+/// Says in which workspace some windows open.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lives {
+    pub which: Rule,
+    /// As after movetoworkspace.
+    pub workspace: String,
+    /// The user stays where they are.
+    pub silent: bool,
+}
+
+/// Something to do by itself when something happens.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hook {
+    /// One of EVENTS.
+    pub event: &'static str,
+    /// Only for these windows, or only with this value.
+    pub which: Rule,
+    pub value: String,
+    pub act: Bind,
 }
 
 /// Something that the search can do, besides starting programs.
@@ -180,6 +201,8 @@ pub struct Config {
     /// With the mouse; the key is a button.
     pub grabs: Vec<Bind>,
     pub rules: Vec<Rule>,
+    pub lives: Vec<Lives>,
+    pub hooks: Vec<Hook>,
     pub start: Vec<String>,
     /// More can come up when the settings are put into use.
     pub problems: RefCell<Vec<String>>,
@@ -204,6 +227,9 @@ struct Reader {
     own: Vec<Bind>,
     /// The usual shortcuts are being read.
     usual: bool,
+    /// A section and a name that somebody asks for, and the last value of that.
+    asked: (String, String),
+    found: Option<String>,
 }
 
 /// Everything that can stand in a section.
@@ -302,7 +328,39 @@ pub const ACTIONS: &[&str] = &[
     "notifications",
     "startmenu",
     "switch",
+    "run",
+    "focuswindow",
 ];
+
+/// What can happen, whether that is about a window, and whether it has a value.
+pub const EVENTS: &[(&str, bool, bool)] = &[
+    ("openwindow", true, false),
+    ("closewindow", true, false),
+    ("activewindow", true, false),
+    ("windowtitle", true, false),
+    ("movewindow", true, true),
+    ("changefloatingmode", true, true),
+    ("fullscreen", true, true),
+    ("pin", true, true),
+    ("workspace", false, true),
+    ("activespecial", false, true),
+    ("colors", false, true),
+    ("pause", false, true),
+    ("configreloaded", false, false),
+    ("quit", false, false),
+];
+
+/// Reads which windows are meant: exe:name.exe or title:some words.
+pub fn parse_which(text: &str) -> Option<Rule> {
+    let (kind, text) = text.split_once(':')?;
+    let text = text.trim().to_lowercase();
+    match kind {
+        _ if text.is_empty() => None,
+        "exe" => Some(Rule { exe: text, ..Rule::default() }),
+        "title" => Some(Rule { title: text, ..Rule::default() }),
+        _ => None,
+    }
+}
 
 /// Tells whether an action can have this after it.
 fn allowed(action: &str, more: &str) -> bool {
@@ -316,10 +374,15 @@ fn allowed(action: &str, more: &str) -> bool {
         "resizeactive" => more.split_once(' ').is_some_and(|(x, y)| number(x, 4) && number(y, 4)),
         "fullscreen" => ["", "0", "1"].contains(&more),
         "togglespecialworkspace" => word(more),
-        "app" | "exec" | "wallpaper" => !more.is_empty(),
-        "workspace" => space(more),
+        "app" | "exec" | "run" | "wallpaper" => !more.is_empty(),
+        "workspace" => space(more) || more == "previous" || more == "empty",
+        "focuswindow" => parse_which(more).is_some() || more.strip_prefix("window:").is_some_and(|n| n.parse::<usize>().is_ok()),
         "movetoworkspace" | "movetoworkspacesilent" => {
-            space(more) || more == "special" || more.strip_prefix("special:").is_some_and(|name| !name.is_empty() && word(name))
+            space(more)
+                || more == "previous"
+                || more == "empty"
+                || more == "special"
+                || more.strip_prefix("special:").is_some_and(|name| !name.is_empty() && word(name))
         }
         "panel" => !more.is_empty() && word(more),
         "volume" => more == "mute" || number(more, 3),
@@ -335,7 +398,7 @@ fn allowed(action: &str, more: &str) -> bool {
     }
 }
 
-fn action(name: &str, more: &str) -> Result<Bind, String> {
+pub fn action(name: &str, more: &str) -> Result<Bind, String> {
     let known = ACTIONS.iter().find(|one| **one == name).ok_or_else(|| format!("doesn't know the action {name:?}"))?;
     if !allowed(known, more) {
         return Err(format!("can't use {more:?} after {name}"));
@@ -519,6 +582,8 @@ impl Config {
             binds: Vec::new(),
             grabs: Vec::new(),
             rules: Vec::new(),
+            lives: Vec::new(),
+            hooks: Vec::new(),
             start: Vec::new(),
             problems: RefCell::default(),
             files: Vec::new(),
@@ -643,7 +708,8 @@ impl Config {
                 wrong.push(format!("item {}: there is no panel {:?}", it.name, it.hover));
             }
         }
-        for b in self.binds.iter().filter(|b| b.action == "panel" && !self.panels.contains_key(&b.more)) {
+        let hooks = self.hooks.iter().map(|hook| &hook.act);
+        for b in self.binds.iter().chain(hooks).filter(|b| b.action == "panel" && !self.panels.contains_key(&b.more)) {
             wrong.push(format!("{}: there is no panel {:?}", b.place, b.more));
         }
         let problems = self.problems.get_mut();
@@ -659,8 +725,15 @@ fn base(path: &Path) -> String {
 /// Reads settings on top of the built-in ones. A wrong line is reported and
 /// skipped, so that one typing mistake doesn't take everything down.
 pub fn parse_in(text: &str, folder: &Path) -> Config {
+    parse_for(text, folder, "").0
+}
+
+/// The same, and gives the value of one setting, such as general:gaps_in.
+pub fn parse_for(text: &str, folder: &Path, asked: &str) -> (Config, Option<String>) {
+    let (section, name) = asked.rsplit_once(':').unwrap_or_default();
     let read = |shades: BTreeMap<String, String>| {
         let mut r = Reader::new(Config::new(), folder);
+        r.asked = (section.trim().to_string(), name.trim().to_string());
         r.vars = shades;
         r.vars.insert("$here".into(), folder.to_string_lossy().into_owned());
         r.read(OWN_ITEMS, 0);
@@ -677,7 +750,7 @@ pub fn parse_in(text: &str, folder: &Path) -> Config {
     if !text.contains("colors") && !text.contains("builtin:drawers") && first.c.files.is_empty() {
         first.c.check(&first.needed);
         first.c.shades = usual;
-        return first.c;
+        return (first.c, first.found);
     }
     // The colours have to be known before the rest is read.
     let mut from = Shade::of(swapped(first.c.accent));
@@ -694,7 +767,7 @@ pub fn parse_in(text: &str, folder: &Path) -> Config {
     let mut r = read(shades.clone());
     r.c.check(&r.needed);
     (r.c.light, r.c.shades) = (light, shades);
-    r.c
+    (r.c, r.found)
 }
 
 impl Reader {
@@ -709,6 +782,8 @@ impl Reader {
             part: "",
             own: Vec::new(),
             usual: false,
+            asked: Default::default(),
+            found: None,
         }
     }
 
@@ -949,16 +1024,37 @@ impl Reader {
 
     fn add_rule(&mut self, value: &str) -> Done {
         let (act, which) = cut(value, ',');
-        let action = ["ignore", "float"].into_iter().find(|one| *one == act).ok_or("must start with ignore or float")?;
-        let mut rule = Rule { action, ..Rule::default() };
-        let (kind, text) = which.split_once(':').unwrap_or(("", ""));
-        let text = text.trim().to_lowercase();
-        match kind {
-            "exe" if !text.is_empty() => rule.exe = text,
-            "title" if !text.is_empty() => rule.title = text,
-            _ => return Err("must end with exe:name.exe or title:some words".into()),
+        let rule = parse_which(which).ok_or("must end with exe:name.exe or title:some words");
+        if let ("workspace", to) = cut(act, ' ') {
+            let (to, silent) = to.strip_suffix(" silent").map_or((to, false), |to| (to.trim(), true));
+            if to.starts_with(['+', '-']) || to == "previous" || !allowed("movetoworkspace", to) {
+                return Err(format!("can't use {to:?} as a workspace"));
+            }
+            self.c.lives.push(Lives { which: rule?, workspace: to.to_string(), silent });
+            return Ok(());
         }
-        self.c.rules.push(rule);
+        let action = ["ignore", "float"].into_iter().find(|one| *one == act).ok_or("must start with ignore, float or workspace")?;
+        let rule = rule?;
+        self.c.rules.push(Rule { action, ..rule });
+        Ok(())
+    }
+
+    /// Reads a line such as: on = openwindow exe:discord.exe, movetoworkspacesilent, 3
+    fn add_hook(&mut self, value: &str) -> Done {
+        let (when, act) = cut(value, ',');
+        let (name, which) = cut(when, ' ');
+        let Some((event, of_window, has_value)) = EVENTS.iter().find(|(one, ..)| *one == name) else {
+            let all: Vec<_> = EVENTS.iter().map(|(one, ..)| *one).collect();
+            return Err(format!("doesn't know {name:?}, only {}", all.join(", ")));
+        };
+        let mut hook = Hook { event, act: Bind { place: self.place.clone(), ..parse_action(act)? }, ..Hook::default() };
+        match parse_which(which) {
+            _ if which.is_empty() => {}
+            Some(rule) if *of_window => hook.which = rule,
+            None if *has_value && (!which.contains(':') || which.starts_with("special:")) => hook.value = which.to_string(),
+            _ => return Err(format!("can't use {which:?} after {name}")),
+        }
+        self.c.hooks.push(hook);
         Ok(())
     }
 
@@ -1121,6 +1217,9 @@ impl Reader {
             }
             let value = self.replaced(value);
             if !section.is_empty() {
+                if self.asked.1 == name && self.asked.0 == section {
+                    self.found = Some(value.clone());
+                }
                 let done = match cut(&section, ' ') {
                     ("item", which) if !which.is_empty() => self.set_item(which, name, &value),
                     ("panel", which) if !which.is_empty() => self.set_panel(which, name, &value),
@@ -1155,6 +1254,7 @@ impl Reader {
             "unbind" => self.unbind(value),
             "special" => self.add_special(value),
             "windowrule" => self.add_rule(value),
+            "on" => self.add_hook(value),
             "source" => self.include(value, deep),
             "command" => self.add_command(value),
             "font_file" => self.add_font(value),
@@ -1298,18 +1398,23 @@ pub fn load_config(path: &Path) -> Config {
         Ok(text) => (text, None),
         Err(why) => (String::new(), Some(why)),
     };
-    let c = config_from(path, &text);
+    let c = config_from(path, &text, "");
     if let Some(why) = wrong {
         c.problem(why.to_string());
     }
     c
 }
 
-pub fn config_from(path: &Path, text: &str) -> Config {
+/// What is in the file, and then more that counts until it is read again.
+pub fn config_from(path: &Path, text: &str, more: &str) -> Config {
     choices::recall(path);
     let next = renewed(text, OLD_DEFAULTS);
     let written = next.as_ref().map_or(Ok(()), |next| std::fs::write(path, next));
-    let mut c = parse_in(next.as_deref().unwrap_or(text), path.parent().unwrap_or(Path::new("")));
+    let mut all = next.as_deref().unwrap_or(text).to_string();
+    if !more.is_empty() {
+        all = all + "\n" + more;
+    }
+    let mut c = parse_in(&all, path.parent().unwrap_or(Path::new("")));
     if choices::game_mode() {
         c.calm();
     }

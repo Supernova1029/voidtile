@@ -3,7 +3,7 @@
 
 use crate::app::*;
 use crate::canvas::scaled;
-use crate::config::Config;
+use crate::config::{parse_which, Config};
 use crate::desk::*;
 use crate::expect::{Expected, Habit};
 use crate::layout::*;
@@ -17,6 +17,7 @@ use crate::tile::*;
 use crate::tree::{anew, Id, Leaf, Tree, GOOD_ENOUGH};
 use crate::veil::{self, Veil};
 use crate::win32::*;
+use crate::words::Done;
 use crate::{call, is};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,6 +65,8 @@ pub struct Manager {
     pub first: RefCell<BTreeMap<usize, SavedWindow>>,
     /// The one on the screen.
     pub workspace: Cell<i32>,
+    /// The one before that, or 0.
+    pub last: Cell<i32>,
     /// The one that lies over it, or 0.
     pub special: Cell<i32>,
     /// Their names, the first is number 101.
@@ -284,6 +287,10 @@ impl Manager {
         if !self.on(&t) {
             self.away(&t, true);
             self.ask(&t, SW_HIDE);
+            let title = t.title();
+            if self.follows(&t.exe.borrow(), &title) {
+                post(MSG_GO, window, 0); // not in the middle of this
+            }
         }
         true
     }
@@ -776,7 +783,7 @@ impl Manager {
         }
     }
 
-    /// Shows another workspace. The text is 1 to 9, or +1 or -1.
+    /// Shows another workspace. The text is 1 to 9, +1 or -1, previous or empty.
     pub fn switch_to(&self, text: &str) {
         let to = self.number(text);
         let back = to < self.workspace.get() && !text.starts_with('+') || text.starts_with('-');
@@ -800,7 +807,7 @@ impl Manager {
         self.end_slide();
         self.refresh(); // a game may have just started
         let before = self.shown();
-        self.workspace.set(to);
+        self.last.set(self.workspace.replace(to));
         self.special.set(0);
         mark(&self.switched);
         self.dim();
@@ -833,14 +840,23 @@ impl Manager {
         activate(next.map_or_else(|| find_window("Progman"), |t| t.window));
     }
 
-    fn number(&self, text: &str) -> i32 {
+    pub fn number(&self, text: &str) -> i32 {
         if let Some(name) = text.strip_prefix("special") {
             let name = name.trim_start_matches(':');
             return self.special_of(if name.is_empty() { "special" } else { name });
         }
+        let here = self.workspace.get();
+        match text {
+            "previous" => return if self.last.get() > 0 { self.last.get() } else { here },
+            "empty" => {
+                let tiles = self.tiles.borrow();
+                return (1..=9).find(|n| tiles.iter().all(|t| t.workspace.get() != *n)).unwrap_or(here);
+            }
+            _ => {}
+        }
         let n: i32 = text.trim_start_matches('+').parse().unwrap_or(0);
         if text.starts_with(['+', '-']) {
-            return (self.workspace.get() + n + 8) % 9 + 1;
+            return (here + n + 8) % 9 + 1;
         }
         n
     }
@@ -957,15 +973,48 @@ impl Manager {
         self.share.set(share.clamp(0.3, 0.9));
     }
 
-    /// Carries out the action of a shortcut, as far as it is about windows.
-    pub fn act(&self, action: &str, more: &str) {
-        match action {
-            "workspace" => return self.switch_to(more),
-            "togglespecialworkspace" => return self.toggle_special(if more.is_empty() { "special" } else { more }),
-            _ => {}
+    /// Gives the windows that a text such as exe:firefox.exe means, the last used
+    /// ones first.
+    pub fn matching(&self, text: &str) -> Vec<Rc<Tile>> {
+        let (number, which) = (text.strip_prefix("window:").and_then(|n| n.parse().ok()), parse_which(text));
+        let mut all = self.list();
+        all.retain(|t| number == Some(t.window) || which.as_ref().is_some_and(|which| which.fits(&t.exe.borrow(), &t.title())));
+        all.sort_by_key(|t| -t.used.get());
+        all
+    }
+
+    /// Goes to a window, wherever it is. If it is the one in use, then to the next
+    /// one of that kind.
+    fn focus(&self, text: &str) -> Done {
+        let all = self.matching(text);
+        let t = all.iter().find(|t| t.window != in_front()).or(all.first()).ok_or_else(|| format!("There is no window {text}."))?;
+        if !self.on(t) {
+            self.go_to(t.workspace.get());
         }
-        let Some(front) = self.find(in_front()).filter(|t| self.on(t)) else { return };
-        let t = &*front;
+        activate(t.window);
+        Ok(())
+    }
+
+    /// Carries out the action of a shortcut, as far as it is about windows: about
+    /// the one in use, if no other is given.
+    pub fn act(&self, action: &str, more: &str, target: Option<&Tile>) -> Done {
+        match action {
+            "workspace" => self.switch_to(more),
+            "togglespecialworkspace" => self.toggle_special(if more.is_empty() { "special" } else { more }),
+            "focuswindow" => return self.focus(more),
+            _ => {
+                let front = if target.is_none() { self.find(in_front()).filter(|t| self.on(t)) } else { None };
+                let t = target.or(front.as_deref()).ok_or("No window is in use.")?;
+                if !self.on(t) && !["movetoworkspace", "movetoworkspacesilent", "killactive"].contains(&action) {
+                    return Err(format!("That window is in another workspace, where {action} doesn't work."));
+                }
+                self.act_on(t, action, more);
+            }
+        }
+        Ok(())
+    }
+
+    fn act_on(&self, t: &Tile, action: &str, more: &str) {
         match action {
             "movetoworkspace" | "movetoworkspacesilent" => self.send_to(t, self.number(more), action == "movetoworkspace"),
             "killactive" => _ = call!(PostMessageW, t.window, WM_CLOSE, 0, 0),
@@ -998,9 +1047,19 @@ impl Manager {
         if t.whole.get() {
             self.uncover(t);
         }
+        let hidden = !self.on(t);
         t.workspace.set(to);
         t.slot.set(Rect::default());
-        if self.on(t) {
+        if hidden && self.on(t) {
+            // it comes here from a workspace that isn't on the screen
+            self.away(t, false);
+            self.ask(t, if t.waiting.replace(false) { SW_SHOW_NO_FOCUS } else { SW_SHOW_AS_IS });
+            mark(&self.switched); // it may take a moment
+            if along {
+                activate(t.window);
+            }
+            self.update();
+        } else if self.on(t) {
             // between this workspace and the special one over it
             self.use_now(t);
             if from == self.special.get() {
@@ -1172,6 +1231,26 @@ struct Settling {
     again: bool,
     learned: bool,
     games: bool,
+}
+
+/// Tells whether an action is about one window.
+pub fn of_window(action: &str) -> bool {
+    const ALL: [&str; 13] = [
+        "movefocus",
+        "movewindow",
+        "resize",
+        "resizeactive",
+        "togglesplit",
+        "fullscreen",
+        "pin",
+        "pip",
+        "centerwindow",
+        "killactive",
+        "movetoworkspace",
+        "movetoworkspacesilent",
+        "togglefloating",
+    ];
+    ALL.contains(&action)
 }
 
 pub fn key_of(t: &Tile) -> Key {

@@ -3,6 +3,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod ask;
 mod bar;
 mod canvas;
 mod choices;
@@ -47,6 +48,7 @@ mod special;
 mod state;
 mod switcher;
 mod system;
+mod talk;
 mod taskbar;
 mod tile;
 mod tray;
@@ -119,7 +121,8 @@ extern "system" fn broken(why: *const *const [usize; 3]) -> i32 {
     0 // and now it ends as usual
 }
 
-/// Handles: voidtile quit, toggle, reload, restore and guard.
+/// Handles: voidtile quit, toggle, reload, restore and guard, and all that voidctl
+/// can do.
 fn command(args: &[String], path: PathBuf) {
     let running = taskbar::find_window("voidtile.main");
     match args[0].as_str() {
@@ -139,7 +142,20 @@ fn command(args: &[String], path: PathBuf) {
                 guard(id);
             }
         }
-        _ => {}
+        _ => {
+            use_terminal();
+            std::process::exit(ask::run(win32::process_of(running), args));
+        }
+    }
+}
+
+/// Lets the terminal that started this show the answer. What goes to a file or
+/// another program still goes there.
+fn use_terminal() {
+    let before = [-11, -12].map(|which| (which, call!(GetStdHandle, which)));
+    call!(AttachConsole, -1);
+    for (which, handle) in before.into_iter().filter(|(_, handle)| *handle != 0 && *handle != usize::MAX) {
+        call!(SetStdHandle, which, handle);
     }
 }
 

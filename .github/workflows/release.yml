@@ -24,6 +24,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp target/release/voidtile.exe .
-          sha256sum voidtile.exe > checksums.txt
-          gh release create "$GITHUB_REF_NAME" voidtile.exe checksums.txt --title "voidtile $GITHUB_REF_NAME" --generate-notes
+          cp target/release/voidtile.exe target/release/voidctl.exe .
+          sha256sum voidtile.exe voidctl.exe > checksums.txt
+          gh release create "$GITHUB_REF_NAME" voidtile.exe voidctl.exe checksums.txt --title "voidtile $GITHUB_REF_NAME" --generate-notes
