@@ -109,7 +109,7 @@ procs! {
         DrawTextW EndPaint EnumWindows FindWindowW FindWindowExW GetDC ReleaseDC GetAsyncKeyState GetAncestor GetClassLongPtrW GetClassNameW GetClientRect GetCursorPos GetDoubleClickTime EnumDisplayMonitors
         GetDpiForSystem GetForegroundWindow GetKeyState GetKeyboardLayout GetMessageW GetMonitorInfoW GetWindow GetWindowLongPtrW GetWindowPlacement GetWindowRect GetWindowTextW
         GetWindowThreadProcessId InvalidateRect IsHungAppWindow IsIconic IsWindow IsWindowVisible IsZoomed KillTimer LoadCursorW LoadIconW LockWorkStation
-        MessageBoxW MonitorFromPoint MonitorFromWindow PostMessageW PostQuitMessage PrintWindow RegisterClassExW RegisterHotKey RegisterWindowMessageW
+        MessageBoxW MonitorFromPoint MonitorFromWindow PeekMessageW PostMessageW PostQuitMessage PrintWindow RegisterClassExW RegisterHotKey RegisterWindowMessageW
         ReleaseCapture SendInput SendMessageTimeoutW SendNotifyMessageW SetCapture SetForegroundWindow SetLayeredWindowAttributes
         SetProcessDpiAwarenessContext SetTimer SetWindowPlacement SetWindowPos SetWindowsHookExW SetWinEventHook ShowWindow ShowWindowAsync
         SystemParametersInfoW TrackMouseEvent TrackPopupMenu TranslateMessage UnhookWindowsHookEx UnhookWinEvent UnregisterHotKey UpdateLayeredWindow

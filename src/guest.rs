@@ -334,7 +334,7 @@ pub fn follow(p: &Panel) {
         p.timer(GUEST, 15);
         return;
     }
-    if settle(p, &g, seat(p, &it)) && !is_new() {
+    if settle(p, &g, seat(p, &it)) && !is_new(Some(&g)) {
         p.stop(GUEST);
         overlook(); // the user may have gone elsewhere meanwhile
     } else {
@@ -345,8 +345,8 @@ pub fn follow(p: &Panel) {
 /// Some programs minimize themselves once more when they are shown for the first
 /// time, and the focus goes back and forth. So at first that says nothing about
 /// what the user wants.
-fn is_new() -> bool {
-    within(&guests().opened, 1300)
+fn is_new(g: Option<&Guest>) -> bool {
+    within(&guests().opened, 1300) && g.is_none_or(|g| !g.out.get() || within(&g.landed, 400))
 }
 
 /// Brings the window to its place and shows it there. It reports whether all is
@@ -395,7 +395,7 @@ fn settle(p: &Panel, g: &Guest, at: Rect) -> bool {
         }
         return false;
     }
-    if p.focus.get() && is_new() && in_front() != t.window && process_of(in_front()) != t.process && !within(&g.asked, 200) {
+    if p.focus.get() && is_new(Some(g)) && in_front() != t.window && process_of(in_front()) != t.process && !within(&g.asked, 200) {
         mark(&g.asked);
         activate(t.window);
     }
@@ -452,7 +452,7 @@ pub fn overlook() {
     let front = in_front();
     for p in shell::panels() {
         let Some(it) = p.guest_item() else { continue };
-        if p.to.get() == 1.0 && !p.hovered.get() && !is_new() && !is_part(&p, &it, front) {
+        if p.to.get() == 1.0 && !p.hovered.get() && !is_new(of_item(&it.name).as_deref()) && !is_part(&p, &it, front) {
             p.close();
         }
     }

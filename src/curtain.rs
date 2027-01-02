@@ -6,8 +6,9 @@
 //! Windows that one can see through lose their blur in a live picture. So if
 //! there is time, a photo of the screen takes its place.
 //!
-//! New windows also make their entrance here: as a live picture that grows in a
-//! window of its own. The real one is uncovered when it has arrived.
+//! New windows also make their entrance here: each as a live picture that grows in
+//! a window of its own. The real one is uncovered when it has arrived. That has
+//! another thread, so that several can come at once, and be covered meanwhile.
 
 use crate::app::app;
 use crate::call;
@@ -17,10 +18,11 @@ use crate::layout::{Point, Rect};
 use crate::motion::{between, Movement};
 use crate::slide::{drop_picture, picture_size, place_picture, register_picture, slide_proc};
 use crate::taskbar::find_window;
-use crate::veil::{any_awaited, cloak};
+use crate::veil::{any_awaited, cloak, is_awaited, is_stowed, show_new};
 use crate::win32::*;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -28,8 +30,10 @@ use std::time::{Duration, Instant};
 const REST: usize = 120;
 /// For so long Windows may still show one that it has hidden, in milliseconds.
 const HOLD: usize = 150;
-/// A program that makes a maximized window mostly shows it within this time.
-const SOON: usize = 400;
+/// Most programs show a window within this time after they made it. A photo stands
+/// still, so that one stays for a shorter time.
+const SOON: usize = 600;
+const SOON_STILL: usize = 300;
 /// A photo is good for so long. Then another one is taken, but not for ever.
 const PHOTO: Duration = Duration::from_millis(600);
 const PHOTOS: u32 = 8;
@@ -61,6 +65,11 @@ static STILL: AtomicUsize = AtomicUsize::new(0);
 static TAKEN: Mutex<Option<(Rect, Instant)>> = Mutex::new(None);
 /// New windows have a movement of their own.
 static ENTRANCES: AtomicBool = AtomicBool::new(false);
+/// The window that is told about them, the pictures that are on their way, from
+/// front to back, and whether they have to arrive now.
+static HALL: AtomicUsize = AtomicUsize::new(0);
+static STAGES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+static HURRY: AtomicBool = AtomicBool::new(false);
 /// Those that are ready for it.
 static WAITING: Mutex<Vec<(usize, Movement)>> = Mutex::new(Vec::new());
 
@@ -70,8 +79,7 @@ thread_local! {
     static MONITOR: Cell<usize> = const { Cell::new(0) };
     static UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
     static TRIES: Cell<u32> = const { Cell::new(0) };
-    /// The window in which the new ones come in.
-    static STAGE: Cell<usize> = const { Cell::new(0) };
+    static PLAYING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Starts the thread that makes the pictures.
@@ -80,21 +88,24 @@ pub fn prepare() {
         return; // an invisible desktop has no pictures
     }
     with_objects(|| {
-        let make = || {
-            let window =
-                new_window("voidtile.curtain", "", curtain_proc, WS_POPUP, EX_TOOL | EX_TOP | EX_NO_ACTIVATE | EX_LAYERED | EX_THROUGH, Rect::default());
-            set_attribute(window, NO_FADING, 1);
-            window
-        };
-        let (window, stage) = (make(), make());
-        if window != 0 && stage != 0 {
+        let window = make();
+        if window != 0 {
             call!(SetLayeredWindowAttributes, window, 0, 255, 2);
-            STAGE.set(stage);
             STILL.store(make(), SeqCst); // it gets a photo, and those need another kind of window
             WINDOW.store(window, SeqCst);
             crate::veil::pump();
         }
     });
+    with_objects(|| {
+        HALL.store(make(), SeqCst);
+        crate::veil::pump();
+    });
+}
+
+fn make() -> usize {
+    let window = new_window("voidtile.curtain", "", curtain_proc, WS_POPUP, EX_TOOL | EX_TOP | EX_NO_ACTIVATE | EX_LAYERED | EX_THROUGH, Rect::default());
+    set_attribute(window, NO_FADING, 1);
+    window
 }
 
 extern "system" fn curtain_proc(window: usize, id: u32, w: usize, l: usize) -> usize {
@@ -105,6 +116,9 @@ extern "system" fn curtain_proc(window: usize, id: u32, w: usize, l: usize) -> u
                 refresh();
                 TRIES.set(0);
                 take_photo(window);
+                if is_awaited(w) {
+                    draw_early(w);
+                }
             }
             call!(SetTimer, window, TIMER_REST, REST, 0);
         }
@@ -112,12 +126,7 @@ extern "system" fn curtain_proc(window: usize, id: u32, w: usize, l: usize) -> u
             UNTIL.set(Some(Instant::now() + Duration::from_millis(w as u64)));
             call!(SetTimer, window, TIMER_UP, 10, 0);
         }
-        MSG_ENTER => {
-            let next = WAITING.lock().ok().and_then(|mut all| all.pop());
-            if let Some((new, how)) = next {
-                enter(new, how);
-            }
-        }
+        MSG_ENTER => play(),
         MSG_DOWN => down(),
         WM_TIMER if w == TIMER_PHOTO => take_photo(window),
         WM_TIMER if w == TIMER_REST && !is_up() => {
@@ -143,7 +152,7 @@ fn tell(what: u32, w: usize, l: usize) {
 /// Gets ready for the next new window, on the screen with this one. It's for
 /// whenever something has changed, and `now` if a window is on its way.
 pub fn arm(near: usize, now: bool) {
-    ENTRANCES.store(WINDOW.load(SeqCst) != 0 && app().manager.config().move_of("windowsIn").ms > 0, SeqCst);
+    ENTRANCES.store(HALL.load(SeqCst) != 0 && app().manager.config().move_of("windowsIn").ms > 0, SeqCst);
     tell(MSG_ARM, near, now as usize);
 }
 
@@ -254,7 +263,7 @@ fn take_photo(window: usize) {
     let busy = all_windows().into_iter().any(|one| {
         crate::is!(IsWindowVisible, one) && class_of(one).strip_prefix("voidtile.").is_some_and(|kind| moving.contains(&kind)) && outer_rect(one).width() > 1
     });
-    if busy {
+    if busy || !STAGES.lock().is_ok_and(|all| all.is_empty()) {
         _ = TAKEN.lock().map(|mut taken| taken.take());
         call!(SetTimer, window, TIMER_PHOTO, 60, 0);
         return;
@@ -284,7 +293,7 @@ fn look(monitor: usize) -> Option<Scene> {
     }
     let (mut below, mut windows) = (OVER_ALL, Vec::new());
     for one in all_windows() {
-        if !crate::is!(IsWindowVisible, one) || crate::is!(IsIconic, one) || cloak_of(one) != 0 {
+        if !crate::is!(IsWindowVisible, one) || crate::is!(IsIconic, one) || cloak_of(one) != 0 || class_of(one) == "voidtile.curtain" {
             continue;
         }
         if extra_style_of(one) & EX_TOP != 0 {
@@ -313,10 +322,13 @@ pub fn draw(new: usize) {
     cover(new, HOLD);
 }
 
-/// Does that before the window is on the screen.
+/// Does that before the window is on the screen. Once it is there, it's too late
+/// for one picture, if that one is made right then.
 pub fn draw_early(new: usize) {
     if !is_clear() {
         cover(new, SOON);
+    } else if TAKEN.lock().is_ok_and(|taken| taken.is_some()) {
+        cover(new, SOON_STILL);
     }
 }
 
@@ -335,8 +347,12 @@ fn cover(new: usize, long: usize) {
         }
         _ => return, // better without than late
     };
-    UP.store(window, SeqCst);
-    call!(SetWindowPos, window, below, full.left, full.top, full.width(), full.height(), POS_NO_ACTIVATE | POS_SHOW);
+    // Others that are still coming in stay over it.
+    let below = STAGES.lock().ok().and_then(|all| all.last().copied()).unwrap_or(below);
+    // Another thread may have been faster.
+    if UP.compare_exchange(0, window, SeqCst, SeqCst).is_ok() {
+        call!(SetWindowPos, window, below, full.left, full.top, full.width(), full.height(), POS_NO_ACTIVATE | POS_SHOW);
+    }
     tell(MSG_UP, long, 0);
 }
 
@@ -347,8 +363,13 @@ pub fn present(window: usize, how: Movement) {
         crate::veil::lift_after();
         return;
     }
-    _ = WAITING.lock().map(|mut all| all.insert(0, (window, how)));
-    tell(MSG_ENTER, 0, 0);
+    _ = WAITING.lock().map(|mut all| all.push((window, how)));
+    call!(PostMessageW, HALL.load(SeqCst), MSG_ENTER, 0, 0);
+}
+
+/// Ends all entrances, because the whole screen is about to change.
+pub fn hurry() {
+    HURRY.store(STAGES.lock().is_ok_and(|all| !all.is_empty()), SeqCst);
 }
 
 /// Takes it away, when the window under it can be seen.
@@ -356,46 +377,123 @@ pub fn lift() {
     tell(MSG_DOWN, 0, 0);
 }
 
-/// Lets a picture of the new window come in, and then shows the window itself.
-fn enter(new: usize, how: Movement) {
-    while let Some(left) = UNTIL.get().and_then(|until| until.checked_duration_since(Instant::now())).filter(|_| is_up()) {
-        follow();
-        std::thread::sleep(left.min(Duration::from_millis(8)));
+/// A new window that is coming in.
+struct Entrance {
+    window: usize,
+    how: Movement,
+    stage: usize,
+    thumb: usize,
+    full: Rect,
+    from: Rect,
+    /// How many pictures of it there were before anything moved.
+    shown: u32,
+    began: Instant,
+    /// Since when the window itself may be seen, and the answer to that.
+    there: Option<(Instant, Option<Receiver<bool>>)>,
+    /// How many pictures there were since.
+    after: u32,
+}
+
+/// Lets pictures of the new windows come in, all at once, and then shows the
+/// windows themselves.
+fn play() {
+    if PLAYING.replace(true) {
+        return; // it looks for new ones itself
     }
-    down();
-    let (stage, full) = (STAGE.get(), about_monitor(monitor_of(new)).full);
-    let below = look(monitor_of(new)).map_or(OVER_ALL, |scene| scene.below);
-    let (from, thumb) = (how.entrance(seen_rect(new), full), register_picture(stage, new));
-    let show = |at: Rect, strong: f64| {
+    let mut list: Vec<Entrance> = Vec::new();
+    loop {
+        let mut m = Message::default();
+        while call!(PeekMessageW, &mut m, 0, 0, 0, 1) as i32 != 0 {
+            call!(DispatchMessageW, &m);
+        }
+        let hurry = HURRY.swap(false, SeqCst);
+        let new = WAITING.lock().map(|mut all| std::mem::take(&mut *all)).unwrap_or_default();
+        list.extend(new.into_iter().map(|(window, how)| Entrance::new(window, how)));
+        list.retain_mut(|one| one.go_on(hurry));
+        if !list.is_empty() {
+            call!(DwmFlush);
+        } else if WAITING.lock().is_ok_and(|all| all.is_empty()) {
+            break;
+        }
+    }
+    PLAYING.set(false);
+}
+
+impl Entrance {
+    fn new(window: usize, how: Movement) -> Entrance {
+        let (stage, monitor) = (make(), monitor_of(window));
+        let full = about_monitor(monitor).full;
+        let below = look(monitor).map_or(OVER_ALL, |scene| scene.below);
+        call!(SetWindowPos, stage, below, 0, 0, 0, 0, POS_NO_ACTIVATE);
+        _ = STAGES.lock().map(|mut all| all.push(stage));
+        let (from, thumb) = (how.entrance(seen_rect(window), full), register_picture(stage, window));
+        Entrance { window, how, stage, thumb, full, from, shown: 0, began: Instant::now(), there: None, after: 0 }
+    }
+
+    fn show(&self, at: Rect, strong: f64) {
         // A window can't be partly over the edge of the screen without being on
         // the next one, so it ends there.
+        let full = self.full;
         let part = Rect::new(at.left.max(full.left), at.top.max(full.top), at.right.min(full.right), at.bottom.min(full.bottom));
-        call!(SetLayeredWindowAttributes, stage, 0, (strong.clamp(0.0, 1.0) * 255.0) as u32, 2);
-        place_picture(thumb, from_corner(part, sized(new, thumb, at)), Rect::default(), 1.0);
+        call!(SetLayeredWindowAttributes, self.stage, 0, (strong.clamp(0.0, 1.0) * 255.0) as u32, 2);
+        place_picture(self.thumb, from_corner(part, sized(self.window, self.thumb, at)), Rect::default(), 1.0);
         if !part.is_empty() {
-            call!(SetWindowPos, stage, below, part.left, part.top, part.width(), part.height(), POS_NO_ACTIVATE | POS_SHOW);
+            call!(SetWindowPos, self.stage, 0, part.left, part.top, part.width(), part.height(), POS_NO_ORDER | POS_NO_ACTIVATE | POS_SHOW);
         }
-        call!(DwmFlush);
-    };
-    if thumb != 0 {
+    }
+
+    /// Shows the next picture. It reports whether there are more.
+    fn go_on(&mut self, hurry: bool) -> bool {
+        let new = self.window;
+        // It can be closed, minimized, or in another workspace by now.
+        let gone = !crate::is!(IsWindowVisible, new) || crate::is!(IsIconic, new) || is_stowed(new);
+        if let Some((since, answer)) = &self.there {
+            // The window has to be on the screen first, and nothing may lie over it.
+            let asked = answer.as_ref().is_some_and(|one| one.try_recv() == Err(std::sync::mpsc::TryRecvError::Empty));
+            if asked && since.elapsed() < Duration::from_millis(300) {
+                return true;
+            }
+            self.there = Some((*since, None));
+            self.after += 1;
+            if !gone && (self.after <= 3 || is_up()) {
+                self.show(seen_rect(new), 1.0);
+                return true;
+            }
+            self.end();
+            return false;
+        }
+        if gone || self.thumb == 0 {
+            show_new(new);
+            self.end();
+            return false;
+        }
         // Windows needs a moment for a window that wasn't there, and the first part
         // would be lost.
-        show(from, 0.0);
-        show(from, 0.0);
-        let began = Instant::now();
-        while began.elapsed() < how.long() && crate::is!(IsWindow, new) {
-            let part = how.at(began.elapsed());
-            // It may still change its size.
-            show(between(from, seen_rect(new), part), if how.fade { part } else { 1.0 });
+        if self.shown < 2 && !hurry {
+            self.shown += 1;
+            self.show(self.from, 0.0);
+            self.began = Instant::now();
+            return true;
         }
-        show(seen_rect(new), 1.0);
+        let age = self.began.elapsed();
+        if age < self.how.long() && !hurry {
+            let part = self.how.at(age);
+            // It may still change its size.
+            self.show(between(self.from, seen_rect(new), part), if self.how.fade { part } else { 1.0 });
+        } else {
+            self.show(seen_rect(new), 1.0);
+            self.there = Some((Instant::now(), show_new(new)));
+        }
+        true
     }
-    let _ = cloak(new, false).recv_timeout(Duration::from_millis(300));
-    for _ in 0..3 {
-        call!(DwmFlush); // the window has to be on the screen first
+
+    fn end(&self) {
+        call!(ShowWindow, self.stage, SW_HIDE);
+        _ = STAGES.lock().map(|mut all| all.retain(|one| *one != self.stage));
+        drop_picture(self.thumb);
+        call!(DestroyWindow, self.stage);
+        tell(MSG_ARM, self.window, 0); // it belongs to the pictures now
     }
-    call!(ShowWindow, stage, SW_HIDE);
-    drop_picture(thumb);
 }
 
 fn down() {

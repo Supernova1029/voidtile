@@ -85,6 +85,10 @@ pub fn any_awaited() -> bool {
     AWAITED.lock().is_ok_and(|all| !all.is_empty())
 }
 
+pub fn is_awaited(window: usize) -> bool {
+    AWAITED.lock().is_ok_and(|all| all.contains_key(&window))
+}
+
 /// Is for one that is gone. It always gives false, for `retain`.
 pub fn forget(window: usize) -> bool {
     _ = AWAITED.lock().map(|mut all| all.remove(&window));
@@ -194,6 +198,13 @@ pub fn cloak(window: usize, on: bool) -> Receiver<bool> {
     });
     send(Work::Cloak(Cloaking { window, on, turn, tries: 0, done }), Duration::ZERO);
     answer
+}
+
+/// Shows a new window that has arrived, unless its workspace went away meanwhile.
+pub fn show_new(window: usize) -> Option<Receiver<bool>> {
+    // For as long as this is held, nobody can put it there.
+    let stowed = STOWED.lock().ok()?;
+    (!stowed.contains(&window)).then(|| cloak(window, false))
 }
 
 /// Takes the curtain away after what was asked before.

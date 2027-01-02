@@ -216,6 +216,7 @@ impl Manager {
             _ if self.only.is_empty() => about.work,
             _ => leaves(&c, about.full, about.work),
         };
+        crate::curtain::hurry();
         let window = new_window("voidtile.slide", "", slide_proc, WS_POPUP, EX_TOOL | EX_TOP | EX_NO_ACTIVATE | EX_LAYERED | EX_THROUGH, area);
         if window == 0 {
             return;
