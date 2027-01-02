@@ -8,17 +8,20 @@ use crate::canvas::paint;
 use crate::desk::*;
 use crate::item::Item;
 use crate::layout::Rect;
+use crate::manager::placement_of;
 use crate::panel::{Panel, GUEST};
 use crate::slide::{drop_picture, picture_size, place_picture, register_picture};
 use crate::spaces::rounded;
 use crate::tile::*;
-use crate::veil::{cloak, set_veiled, unstow};
+use crate::veil::{cloak, is_veiled, set_veiled, unstow};
 use crate::win32::*;
 use crate::{call, is, shell};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
+use std::thread::sleep;
+use std::time::Duration;
 
 #[derive(Default)]
 pub struct Guests {
@@ -29,6 +32,8 @@ pub struct Guests {
     called: RefCell<BTreeMap<String, Moment>>,
     /// When the last panel with one was closed.
     closed: Moment,
+    /// When a panel with one was opened.
+    opened: Moment,
 }
 
 /// A program that belongs in a panel.
@@ -119,7 +124,29 @@ fn hide(g: &Guest) {
     g.answer.replace(None);
     set_veiled(g.tile.window, true);
     app().manager.save(); // before it happens, for the helper
-    let _ = cloak(g.tile.window, true);
+    if g.tile.is_iconic() && !pretending() {
+        unfold(g.tile.window);
+    } else {
+        let _ = cloak(g.tile.window, true);
+    }
+}
+
+/// Hides a minimized window too, but not as it is: the desktop of Windows would
+/// remember that, and minimize it again as soon as it is shown. And it has no
+/// picture. So it comes back behind all others first.
+fn unfold(window: usize) {
+    beside(move || {
+        if cloak_of(window) != 0 {
+            let _ = cloak(window, false).recv_timeout(Duration::from_millis(500));
+            set_veiled(window, true);
+        }
+        put_after(window, 1, 0);
+        call!(SetWindowPlacement, window, &Placement { show: SW_SHOW_NO_FOCUS, ..placement_of(window) });
+        sleep(Duration::from_millis(80)); // until the desktop knows
+        if is_veiled(window) {
+            let _ = cloak(window, true);
+        }
+    });
 }
 
 /// Takes a window out of the tiling, because it belongs in a panel.
@@ -223,6 +250,7 @@ fn seat(p: &Panel, it: &Item) -> Rect {
 pub fn opening(p: &Panel) {
     let Some(it) = p.guest_item() else { return };
     p.timer(GUEST, 15);
+    mark(&guests().opened);
     if let Some(g) = of_item(&it.name) {
         let at = seat(p, &it);
         g.still.set(None);
@@ -276,6 +304,9 @@ fn show_picture(p: &Panel, g: &Guest, it: &Item) {
     }
     call!(SetWindowPos, stage.window, 0, part.left, part.top, part.width(), part.height(), POS_NO_ORDER | POS_NO_ACTIVATE);
     call!(ShowWindow, stage.window, SW_SHOW_NO_FOCUS);
+    if !above(stage.window, p.window.get()) {
+        put_after(stage.window, OVER_ALL, 0); // the panel got the focus, and came to the front with it
+    }
 }
 
 /// Is called whenever the panel was drawn, and while something has to be waited
@@ -303,11 +334,19 @@ pub fn follow(p: &Panel) {
         p.timer(GUEST, 15);
         return;
     }
-    if settle(p, &g, seat(p, &it)) {
+    if settle(p, &g, seat(p, &it)) && !is_new() {
         p.stop(GUEST);
+        overlook(); // the user may have gone elsewhere meanwhile
     } else {
         p.timer(GUEST, 15);
     }
+}
+
+/// Some programs minimize themselves once more when they are shown for the first
+/// time, and the focus goes back and forth. So at first that says nothing about
+/// what the user wants.
+fn is_new() -> bool {
+    within(&guests().opened, 1300)
 }
 
 /// Brings the window to its place and shows it there. It reports whether all is
@@ -323,7 +362,8 @@ fn settle(p: &Panel, g: &Guest, at: Rect) -> bool {
     if bent {
         if !within(&g.asked, 500) {
             mark(&g.asked);
-            call!(ShowWindowAsync, t.window, SW_SHOW_NO_FOCUS);
+            // Some minimize themselves again if they get the focus only later.
+            call!(ShowWindowAsync, t.window, if p.focus.get() { SW_RESTORE } else { SW_SHOW_NO_FOCUS });
         }
         return false;
     }
@@ -354,6 +394,10 @@ fn settle(p: &Panel, g: &Guest, at: Rect) -> bool {
             activate(t.window);
         }
         return false;
+    }
+    if p.focus.get() && is_new() && in_front() != t.window && process_of(in_front()) != t.process && !within(&g.asked, 200) {
+        mark(&g.asked);
+        activate(t.window);
     }
     if stage_of(p).is_some() {
         let there = g.answer.borrow().as_ref().is_none_or(|answer| answer.try_recv() != Err(std::sync::mpsc::TryRecvError::Empty));
@@ -408,7 +452,7 @@ pub fn overlook() {
     let front = in_front();
     for p in shell::panels() {
         let Some(it) = p.guest_item() else { continue };
-        if p.to.get() == 1.0 && !p.hovered.get() && !is_part(&p, &it, front) {
+        if p.to.get() == 1.0 && !p.hovered.get() && !is_new() && !is_part(&p, &it, front) {
             p.close();
         }
     }
@@ -443,7 +487,7 @@ pub fn event(event: u32, window: usize) -> bool {
     }
     if event != EVENT_FRONT {
         match panel {
-            Some(p) if event == EVENT_MINIMIZE && g.out.get() => p.close(),
+            Some(p) if event == EVENT_MINIMIZE && g.out.get() && !(stage_of(&p).is_some() && within(&g.landed, 300)) => p.close(),
             Some(p) => p.timer(GUEST, 15),
             None => {}
         }

@@ -92,7 +92,7 @@ const EVENT_DRAG: u32 = 0x000A;
 const EVENT_DROP: u32 = 0x000B;
 pub const EVENT_MINIMIZE: u32 = 0x0016;
 const EVENT_BACK: u32 = 0x0017;
-const EVENT_CREATE: u32 = 0x8000;
+pub const EVENT_CREATE: u32 = 0x8000;
 const EVENT_DESTROY: u32 = 0x8001;
 pub const EVENT_SHOW: u32 = 0x8002;
 const EVENT_HIDE: u32 = 0x8003;
@@ -623,7 +623,7 @@ impl App {
                 m.slide_step();
             }
             MSG_VEIL => {
-                m.veil(w);
+                m.veil(w, true);
                 self.now();
             }
             MSG_NOW => self.timer(TIMER_UPDATE),
@@ -747,16 +747,20 @@ impl App {
                     keep_taskbar_hidden();
                 }
                 set_timer(TIMER_SETTLE, 150);
+                curtain::arm(in_front(), false);
             }
             TIMER_GLIDE => {
                 if !m.glide_step() {
                     kill_timer(which);
                 }
             }
-            TIMER_SETTLE => match m.settle() {
-                0 => kill_timer(which),
-                wait => set_timer(which, wait),
-            },
+            TIMER_SETTLE => {
+                match m.settle() {
+                    0 => kill_timer(which),
+                    wait => set_timer(which, wait),
+                }
+                curtain::arm(in_front(), false);
+            }
             TIMER_CLOCK => {
                 if let Some(bar) = self.bar() {
                     bar.redraw();

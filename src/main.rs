@@ -138,6 +138,9 @@ fn command(args: &[String], path: PathBuf) {
         }
         "quit" | "toggle" => _ = call!(PostMessageW, running, MSG_QUIT, 0, 0),
         "reload" => _ = call!(PostMessageW, running, MSG_RELOAD, 0, 0),
+        // While it runs, it needs what is written down for that. To end it puts
+        // everything back too.
+        "restore" if running != 0 => _ = call!(PostMessageW, running, MSG_QUIT, 0, 0),
         "restore" => state::put_back(),
         "guard" => {
             if let Some(id) = args.get(1).and_then(|id| id.parse().ok()) {

@@ -7,7 +7,7 @@ use crate::canvas::{blend, scaled};
 use crate::desk::*;
 use crate::layout::Rect;
 use crate::manager::*;
-use crate::motion::between;
+use crate::motion::{between, Movement};
 use crate::tile::*;
 use crate::win32::*;
 use std::time::Instant;
@@ -22,8 +22,9 @@ impl Manager {
         }
         let (mut how, mut from) = (c.move_of("windowsMove"), seen);
         if t.fresh.replace(false) {
-            how = c.move_of("windowsIn");
-            from = how.start(slot); // and not where the program made it
+            // and not from where the program made it
+            how = if crate::curtain::has_entrances() { Movement::default() } else { c.move_of("windowsIn") };
+            from = how.start(slot);
         }
         let sent = t.sent.get();
         if self.slide.borrow().is_some() {

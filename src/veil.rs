@@ -31,6 +31,8 @@ pub struct Veil {
     since: Instant,
     /// How often it was in its place.
     right: u32,
+    /// It is new, so it may come in with a movement.
+    enters: bool,
 }
 
 /// The windows that we hide, for every thread.
@@ -72,7 +74,15 @@ pub fn unstow(window: usize) -> bool {
 }
 
 pub fn await_window(window: usize, place: Rect) {
+    // It may have to shrink, and Windows would show that. To say so once it is on
+    // the screen is too late.
+    set_attribute(window, NO_FADING, 1);
     _ = AWAITED.lock().map(|mut all| all.insert(window, place));
+    curtain::arm(window, true);
+}
+
+pub fn any_awaited() -> bool {
+    AWAITED.lock().is_ok_and(|all| !all.is_empty())
 }
 
 /// Is for one that is gone. It always gives false, for `retain`.
@@ -89,14 +99,34 @@ thread_local! {
 /// Waits for new windows to show themselves. It has a thread of its own, because
 /// every millisecond counts and the other one may be drawing.
 pub fn watch_new() {
-    extern "system" fn one(_hook: usize, _event: u32, window: usize, object: i32, child: i32, _thread: u32, _time: u32) {
+    extern "system" fn one(_hook: usize, event: u32, window: usize, object: i32, child: i32, _thread: u32, _time: u32) {
         if object != 0 || child != 0 || window == 0 {
             return;
         }
+        if event == EVENT_CREATE {
+            // It fills the screen from the start, and it may do so at once.
+            const MAXIMIZED: u32 = 0x01000000;
+            if style_of(window) & (WS_CAPTION | MAXIMIZED | WS_CHILD) == WS_CAPTION | MAXIMIZED {
+                curtain::draw_early(window);
+            }
+            return;
+        }
         let place = AWAITED.lock().ok().and_then(|all| all.get(&window).copied());
-        let Some(place) = place.filter(|_| is!(IsWindowVisible, window) && !hidden_by_system(window)) else { return };
+        if !is!(IsWindowVisible, window) || hidden_by_system(window) {
+            return;
+        }
+        let Some(place) = place else {
+            // Some are on the screen from the start. Whether it gets a place is for
+            // the other thread to say, but that may be busy.
+            let program = style_of(window) & WS_CAPTION == WS_CAPTION && extra_style_of(window) & EX_TOOL == 0;
+            if event == EVENT_SHOW && program && !is_veiled(window) && !is!(IsIconic, window) && process_of(window) != std::process::id() {
+                curtain::draw(window);
+            }
+            return;
+        };
         forget(window);
-        if is!(IsIconic, window) || !is!(IsZoomed, window) && (outer_rect(window) == place || full_screen(window)) {
+        if is!(IsIconic, window) || !is!(IsZoomed, window) && (outer_rect(window) == place && !curtain::has_entrances() || full_screen(window)) {
+            set_attribute(window, NO_FADING, 0);
             return; // it is there already
         }
         curtain::draw(window);
@@ -105,11 +135,10 @@ pub fn watch_new() {
         // the window again.
         set_cloaked(window, true);
         post(MSG_VEIL, window, 0);
-        curtain::lift();
     }
+    curtain::prepare();
     with_objects(|| {
-        curtain::prepare();
-        for event in [EVENT_SHOW, EVENT_UNCLOAK] {
+        for event in [EVENT_CREATE, EVENT_SHOW, EVENT_UNCLOAK] {
             call!(SetWinEventHook, event, event, 0, one as *const (), 0, 0, 2);
         }
         pump();
@@ -129,6 +158,8 @@ enum Work {
     Cloak(Cloaking),
     /// Windows may show again how it fades this one in and out.
     Fade(usize),
+    /// Takes the curtain away, after what was asked before.
+    Lift,
 }
 
 struct Cloaking {
@@ -165,6 +196,11 @@ pub fn cloak(window: usize, on: bool) -> Receiver<bool> {
     answer
 }
 
+/// Takes the curtain away after what was asked before.
+pub fn lift_after() {
+    send(Work::Lift, Duration::ZERO);
+}
+
 fn send(work: Work, wait: Duration) {
     static WORKER: OnceLock<Mutex<Sender<(Instant, Work)>>> = OnceLock::new();
     let worker = WORKER.get_or_init(|| {
@@ -195,6 +231,7 @@ fn work_off(from: Receiver<(Instant, Work)>, hands: Hands) {
         while let Some(i) = list.iter().position(|(when, _)| *when <= now) {
             match list.remove(i).1 {
                 Work::Fade(window) => set_attribute(window, NO_FADING, 0),
+                Work::Lift => curtain::lift(),
                 Work::Cloak(one) => {
                     if let Some((wait, one)) = cloak_now(one, hands) {
                         list.push((now + wait, Work::Cloak(one)));
@@ -300,7 +337,7 @@ impl Manager {
         if self.config().treat(&exe, &title) == "guest" {
             set_veiled(window, true);
             let _ = cloak(window, true);
-            self.veil(window); // until it is in its panel
+            self.veil(window, false); // until it is in its panel
             return;
         }
         if !self.config().treat(&exe, &title).is_empty() {
@@ -311,9 +348,10 @@ impl Manager {
         if here && self.covered(window) {
             return;
         }
+        curtain::draw(window);
+        self.veil(window, true); // first, or Windows begins to show how it shrinks
         set_veiled(window, true);
         let _ = cloak(window, true);
-        self.veil(window);
     }
 
     /// Tells whether the window in use covers all others.
@@ -322,9 +360,9 @@ impl Manager {
     }
 
     /// Keeps an eye on a window that is hidden now.
-    pub fn veil(&self, window: usize) {
+    pub fn veil(&self, window: usize, enters: bool) {
         set_attribute(window, NO_FADING, 1); // or Windows shows how it shrinks
-        self.veils.borrow_mut().insert(window, Veil { since: Instant::now(), right: 0 });
+        self.veils.borrow_mut().insert(window, Veil { since: Instant::now(), right: 0, enters });
         self.save(); // so the helper can show it if we can't
         set_timer(TIMER_VEIL, 10);
     }
@@ -344,7 +382,7 @@ impl Manager {
                 self.veils.borrow_mut().remove(&window); // it went to another workspace
                 send(Work::Fade(window), Duration::from_millis(400));
             } else if self.can_be_seen(window, v) {
-                self.unveil(window);
+                self.unveil(window, v.enters);
             }
         }
         let more = !self.veils.borrow().is_empty();
@@ -398,22 +436,29 @@ impl Manager {
         if t.floating.get() || t.waiting.get() || t.is_iconic() || t.whole.get() || t.full() || !slot.is_empty() && seen_rect(t.window) == slot {
             let _ = cloak(t.window, false);
         } else {
-            self.veil(t.window);
+            self.veil(t.window, false);
         }
     }
 
-    fn unveil(&self, window: usize) {
+    fn unveil(&self, window: usize, enters: bool) {
         self.veils.borrow_mut().remove(&window);
         send(Work::Fade(window), Duration::from_millis(400));
-        let _ = cloak(window, false);
+        let enters = enters && self.slide.borrow().is_none() && !full_screen(window) && !is!(IsZoomed, window) && !is!(IsIconic, window);
+        curtain::present(window, if enters { self.config().move_of("windowsIn") } else { Default::default() });
     }
 
     /// Is for the end.
     pub fn unveil_all(&self) {
-        let list: Vec<usize> = self.veils.borrow().keys().copied().collect();
-        list.into_iter().for_each(|window| self.unveil(window));
+        self.veils.borrow_mut().clear();
+        for window in all_veiled() {
+            send(Work::Fade(window), Duration::from_millis(400));
+            let _ = cloak(window, false);
+        }
         for window in STOWED.lock().map(|mut all| std::mem::take(&mut *all)).unwrap_or_default() {
             let _ = cloak(window, false);
+        }
+        for window in AWAITED.lock().map(|mut all| std::mem::take(&mut *all)).unwrap_or_default().into_keys() {
+            set_attribute(window, NO_FADING, 0);
         }
         // Some may still be on their way from before.
         let end = Instant::now() + Duration::from_secs(4);

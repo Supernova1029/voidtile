@@ -106,7 +106,7 @@ macro_rules! procs {
 procs! {
     "user32.dll":
         AllowSetForegroundWindow AppendMenuW BeginPaint CallNextHookEx ChangeWindowMessageFilterEx CopyIcon CreatePopupMenu CreateWindowExW DefWindowProcW DestroyIcon DestroyMenu DestroyWindow DispatchMessageW DrawIconEx
-        DrawTextW EndPaint EnumWindows FindWindowW FindWindowExW GetAsyncKeyState GetAncestor GetClassLongPtrW GetClassNameW GetClientRect GetCursorPos GetDoubleClickTime EnumDisplayMonitors
+        DrawTextW EndPaint EnumWindows FindWindowW FindWindowExW GetDC ReleaseDC GetAsyncKeyState GetAncestor GetClassLongPtrW GetClassNameW GetClientRect GetCursorPos GetDoubleClickTime EnumDisplayMonitors
         GetDpiForSystem GetForegroundWindow GetKeyState GetKeyboardLayout GetMessageW GetMonitorInfoW GetWindow GetWindowLongPtrW GetWindowPlacement GetWindowRect GetWindowTextW
         GetWindowThreadProcessId InvalidateRect IsHungAppWindow IsIconic IsWindow IsWindowVisible IsZoomed KillTimer LoadCursorW LoadIconW LockWorkStation
         MessageBoxW MonitorFromPoint MonitorFromWindow PostMessageW PostQuitMessage PrintWindow RegisterClassExW RegisterHotKey RegisterWindowMessageW

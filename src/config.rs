@@ -938,7 +938,10 @@ impl Reader {
         }
         let (style, size) = part[4].split_once(' ').unwrap_or((&part[4], ""));
         let size = size.trim();
-        if !size.is_empty() {
+        if name == "windowsIn" && style == "slide" {
+            let side = ["auto", "left", "right", "top", "bottom"].into_iter().find(|side| *side == size || size.is_empty());
+            how.side = side.ok_or_else(|| format!("can't slide from {size:?}, only from left, right, top or bottom"))?;
+        } else if !size.is_empty() {
             let n: i32 = size.strip_suffix('%').unwrap_or(size).parse().unwrap_or(0);
             if !(1..=100).contains(&n) {
                 return Err(format!("can't use {size:?}, it must be a part such as 80%"));
@@ -947,9 +950,13 @@ impl Reader {
         }
         let window = name.starts_with("windows");
         match (style, window) {
-            ("", true) => how.part = 0.87,
+            ("slide" | "fade", true) if name != "windowsIn" => return Err(format!("can't use the style {style:?} for {name}")),
+            ("slide", true) => {}
+            ("fade", true) => how.fade = true,
+            ("", true) => (how.part, how.fade) = (0.87, true),
+            ("popin", true) => how.fade = true,
             ("", false) if name == "specialWorkspace" => (how.vertical, how.fade, how.part) = (true, true, 0.15),
-            ("", false) | ("popin", true) | ("slide", false) => {}
+            ("", false) | ("slide", false) => {}
             ("slidevert", false) => how.vertical = true,
             ("fade", false) => how.fade = true,
             ("slidefade" | "slidefadevert", false) => {

@@ -14,6 +14,8 @@ pub struct Movement {
     pub fade: bool,
     /// How far it goes, or how large it starts; 0 is the usual.
     pub part: f64,
+    /// A new window comes in from this side, `auto` for the nearest one.
+    pub side: &'static str,
 }
 
 impl Movement {
@@ -37,6 +39,26 @@ impl Movement {
         let (x, y) = slot.middle();
         let (wide, high) = ((slot.width() as f64 * self.part / 2.0) as i32, (slot.height() as f64 * self.part / 2.0) as i32);
         Rect::new(x - wide, y - high, x + wide, y + high)
+    }
+}
+
+impl Movement {
+    /// Gives the place where a new window comes from, on a screen.
+    pub fn entrance(&self, slot: Rect, screen: Rect) -> Rect {
+        let (left, right) = (slot.right - screen.left, screen.right - slot.left);
+        let (top, bottom) = (slot.bottom - screen.top, screen.bottom - slot.top);
+        let side = match self.side {
+            "" => return self.start(slot),
+            "auto" => [("bottom", bottom), ("left", left), ("right", right), ("top", top)].into_iter().min_by_key(|(_, far)| *far).map_or("", |(side, _)| side),
+            side => side,
+        };
+        let (x, y) = match side {
+            "left" => (-left, 0),
+            "right" => (right, 0),
+            "top" => (0, -top),
+            _ => (0, bottom),
+        };
+        Rect::new(slot.left + x, slot.top + y, slot.right + x, slot.bottom + y)
     }
 }
 
@@ -65,4 +87,22 @@ pub fn between(from: Rect, to: Rect, part: f64) -> Rect {
     let rest = 1.0 - part;
     let at = |a: i32, b: i32| b + ((a - b) as f64 * rest) as i32;
     Rect::new(at(from.left, to.left), at(from.top, to.top), at(from.right, to.right), at(from.bottom, to.bottom))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new window comes from just outside of the screen, or grows in its place.
+    #[test]
+    fn entrances() {
+        let (screen, slot) = (Rect::new(0, 0, 1600, 900), Rect::new(820, 10, 1590, 890));
+        let from = |side| Movement { side, part: 0.5, ..Movement::default() }.entrance(slot, screen);
+        assert_eq!(from("left"), Rect::new(-770, 10, 0, 890));
+        assert_eq!(from("right"), Rect::new(1600, 10, 2370, 890));
+        assert_eq!(from("top"), Rect::new(820, -880, 1590, 0));
+        assert_eq!(from("bottom"), Rect::new(820, 900, 1590, 1780));
+        assert_eq!(from("auto"), from("right"));
+        assert_eq!((from("").width(), from("").middle()), (384, slot.middle()));
+    }
 }

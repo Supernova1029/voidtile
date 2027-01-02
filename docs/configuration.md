@@ -201,15 +201,15 @@ one), and the style.
 
 | What | Styles | |
 | --- | --- | --- |
-| `windowsIn` | `popin 87%` | A new window grows into its place, from this size. Without this line it is there at once |
+| `windowsIn` | `popin 87%`, `fade`, `slide`, `slide left` | A new window grows into its place from this size, fades in, or comes from the nearest side of the screen or the one you name: `left`, `right`, `top` or `bottom`. Without this line it is there at once |
 | `windowsMove` | | Windows go to another place |
 | `windows` | | Both of these |
 | `workspaces` | `slide`, `slidevert`, `fade`, `slidefade 15%`, `slidefadevert 15%` | You go to another workspace |
 | `specialWorkspace` | the same | A special workspace comes or goes |
 | `border` | | The border changes its colour |
 
-When workspaces slide, Windows shows live pictures of the windows. So this stays
-smooth even if a program is slow.
+When workspaces slide or a new window comes in, you see live pictures of the
+windows. So this stays smooth even if a program is slow.
 
 A program that draws itself slowly gets fewer steps, so it still arrives in
 time.

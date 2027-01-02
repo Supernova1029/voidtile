@@ -137,6 +137,21 @@ impl Canvas {
         Canvas { dc, bitmap, old, area, raw, inked: false }
     }
 
+    /// Takes a picture of a part of the screen.
+    pub fn photo(part: Rect) -> Canvas {
+        let c = Canvas::new(part.width(), part.height());
+        let screen = call!(GetDC, 0);
+        call!(BitBlt, c.dc, 0, 0, c.area.right, c.area.bottom, screen, part.left, part.top, 0x00CC0020);
+        call!(ReleaseDC, 0, screen);
+        c
+    }
+
+    /// Makes this what a window shows, also while it is hidden.
+    pub fn fill_window(&self, window: usize, at: Point) {
+        let (size, zero) = (Point { x: self.area.right, y: self.area.bottom }, Point::default());
+        call!(UpdateLayeredWindow, window, 0, &at, &size, self.dc, &zero, 0, 0, 4);
+    }
+
     pub fn is_ready(&self) -> bool {
         !self.raw.is_null()
     }

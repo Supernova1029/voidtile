@@ -113,7 +113,7 @@ impl Manager {
             return;
         }
         let how = c.move_of("windowsIn");
-        if how.ms > 0 {
+        if how.ms > 0 && !crate::curtain::has_entrances() {
             slot = how.start(slot);
         }
         let edge = known.edge.unwrap_or(Rect::new(scaled(7), 0, scaled(7), scaled(7))); // as Windows makes it

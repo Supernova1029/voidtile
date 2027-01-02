@@ -1564,7 +1564,17 @@ def test_panels():
     BINDS = [line for line in default.splitlines() if line.startswith("bind =")]
     key("SUPER, 1, workspace")
     front("A")
-    check("and the normal settings work again after that", wait(lambda: apart() and min(r[0] for r in places().values()) == 10), places())
+    # One that was in a panel can be in the other workspace by now. So both
+    # together have to hold them all, and neither may mix them up.
+    def tidy():
+        r = [places()[n] for n, h in all_.items() if user.IsWindowVisible(h)]
+        return r and min(one[0] for one in r) == 10 and all(a is b or a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1] for a in r for b in r)
+    good = wait(lambda: user.IsWindowVisible(all_["A"]) and tidy())
+    here_now = {n for n, h in all_.items() if user.IsWindowVisible(h)}
+    key("SUPER, 2, workspace")
+    there = lambda: {n for n, h in all_.items() if user.IsWindowVisible(h)}
+    good = good and wait(lambda: there() == set(all_) - here_now and (not there() or tidy()))
+    check("and the normal settings work again after that", good, (places(), here_now, there()))
     for _ in range(3):  # one that was open stays open when the settings change
         if left := user.FindWindowW("voidtile.panel", None):
             user.PostMessageW(left, 0x0100, 0x1B, 0)
