@@ -156,6 +156,10 @@ pub struct Config {
     pub sign_font: String,
     /// The sign of each program.
     pub signs: BTreeMap<String, String>,
+    /// The buttons at the top right of windows can be seen. And where they are in
+    /// programs that don't say it: how wide and how high, by name.
+    pub title_buttons: bool,
+    pub buttons: BTreeMap<String, (i32, i32)>,
     pub font_list: Vec<PathBuf>,
 
     /// Windows glide to their places.
@@ -246,6 +250,7 @@ pub const SETTINGS: &[&str] = &[
     "general:min_width",
     "general:min_height",
     "general:border",
+    "general:title_buttons",
     "general:col.active_border",
     "general:col.inactive_border",
     "general:rounding",
@@ -553,6 +558,8 @@ impl Config {
             scroll: Vec::new(),
             sign_font: String::new(),
             signs: BTreeMap::new(),
+            title_buttons: true,
+            buttons: BTreeMap::new(),
             font_list: Vec::new(),
             motion: false,
             duration: 0,
@@ -848,6 +855,7 @@ impl Reader {
             ("general", "min_width") => c.least_wide = whole(value, 100, 2000)?,
             ("general", "min_height") => c.least_high = whole(value, 60, 2000)?,
             ("general", "border") => c.border = yes_no(value)?,
+            ("general", "title_buttons") => c.title_buttons = yes_no(value)?,
             ("general", "col.active_border") => c.active = colour(value)?,
             ("general", "col.inactive_border") => c.passive = colour(value)?,
             ("general", "rounding") => match value.parse() {
@@ -1135,6 +1143,19 @@ impl Reader {
         Ok(())
     }
 
+    /// Reads a line such as: app_buttons = discord, 106 32
+    fn add_buttons(&mut self, value: &str) -> Done {
+        let (exe, size) = cut(value, ',');
+        let size = size.split_once(' ').and_then(|(wide, high)| Some((wide.trim().parse().ok()?, high.trim().parse().ok()?)));
+        match size {
+            Some((wide @ 10..=400, high @ 10..=100)) if !exe.is_empty() => {
+                self.c.buttons.insert(exe.strip_suffix(".exe").unwrap_or(exe).to_lowercase(), (wide, high));
+                Ok(())
+            }
+            _ => Err("needs the name of a program, and how wide and high its buttons are, such as: discord, 106 32".into()),
+        }
+    }
+
     /// Changes a panel. One of ours keeps its rows, until the user writes down
     /// others: then nothing is left of it but what the user said.
     fn set_panel(&mut self, panel: &str, name: &str, value: &str) -> Option<Done> {
@@ -1292,6 +1313,7 @@ impl Reader {
             "command" => self.add_command(value),
             "font_file" => self.add_font(value),
             "app_icon" => self.add_sign(value),
+            "app_buttons" => self.add_buttons(value),
             "favorite" => {
                 self.c.favorites.extend(pieces(value));
                 Ok(())

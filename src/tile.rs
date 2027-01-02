@@ -2,6 +2,7 @@
 
 use crate::desk::*;
 use crate::layout::{Point, Rect};
+use crate::lids::Lid;
 use crate::motion::Movement;
 use crate::rounds::Trim;
 use crate::veil::is_stowed;
@@ -123,6 +124,8 @@ pub struct Tile {
     pub slow: Cell<bool>,
     /// What makes its corners rounder.
     pub trim: Trim,
+    /// What hides the buttons in its title.
+    pub lid: Lid,
 }
 
 impl Tile {

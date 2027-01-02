@@ -287,6 +287,7 @@ impl App {
                 "ignore" => {
                     plain(t.window);
                     t.trim.drop_pieces();
+                    t.lid.open();
                     if m.first.borrow().get(&t.window).is_some_and(|one| one.away) {
                         if veil::unstow(t.window) {
                             let _ = veil::cloak(t.window, false);
@@ -299,6 +300,7 @@ impl App {
                 "float" => t.floating.set(true),
                 "guest" => {
                     t.trim.drop_pieces();
+                    t.lid.open();
                     come.push(t.clone());
                     return false;
                 }
@@ -505,6 +507,7 @@ impl App {
                 }
                 self.watch(window);
                 m.follow(window);
+                m.lid_again(window);
                 let c = self.config();
                 self.soon(if c.layout == "follow" { c.delay } else { 1 });
             }
@@ -513,6 +516,9 @@ impl App {
                 if window == self.watched.get() && shape != self.shape.get() {
                     m.reshaped(window, self.shape.replace(shape), shape);
                     self.soon(50);
+                }
+                if m.dragging.get() {
+                    m.lids(); // they go along
                 }
             }
             EVENT_DRAG => {

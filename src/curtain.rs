@@ -15,6 +15,7 @@ use crate::call;
 use crate::canvas::Canvas;
 use crate::desk::*;
 use crate::layout::{Point, Rect};
+use crate::lids::{patch, Patch};
 use crate::motion::{between, Movement};
 use crate::slide::{drop_picture, picture_size, place_picture, register_picture, slide_proc};
 use crate::taskbar::find_window;
@@ -74,8 +75,8 @@ static HURRY: AtomicBool = AtomicBool::new(false);
 static WAITING: Mutex<Vec<(usize, Movement)>> = Mutex::new(Vec::new());
 
 thread_local! {
-    /// Each window, and its picture.
-    static PICTURES: RefCell<Vec<(usize, usize)>> = const { RefCell::new(Vec::new()) };
+    /// Each window, its picture, and what hides its buttons.
+    static PICTURES: RefCell<Vec<(usize, usize, Patch)>> = const { RefCell::new(Vec::new()) };
     static MONITOR: Cell<usize> = const { Cell::new(0) };
     static UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
     static TRIES: Cell<u32> = const { Cell::new(0) };
@@ -188,21 +189,24 @@ fn refresh() {
         }
         _ => return,
     }
-    for (_, thumb) in PICTURES.take() {
+    for (_, thumb, patch) in PICTURES.take() {
         drop_picture(thumb);
+        patch.end();
     }
     let Some(now) = now else { return };
     for (one, _) in now.windows.iter().rev() {
         let thumb = register_picture(WINDOW.load(SeqCst), *one);
-        place(now.full, *one, thumb);
-        PICTURES.with_borrow_mut(|all| all.push((*one, thumb)));
+        let patch = patch(WINDOW.load(SeqCst), *one);
+        place(now.full, *one, thumb, patch);
+        PICTURES.with_borrow_mut(|all| all.push((*one, thumb, patch)));
     }
     _ = SCENE.lock().map(|mut scene| *scene = Some(now));
 }
 
 /// Puts a picture where its window is.
-fn place(full: Rect, window: usize, thumb: usize) {
+fn place(full: Rect, window: usize, thumb: usize, patch: Patch) {
     place_picture(thumb, from_corner(full, sized(window, thumb, seen_rect(window))), Rect::default(), 1.0);
+    patch.place(window, from_corner(full, seen_rect(window)), 1.0);
 }
 
 /// Gives the place for a picture, so that what one sees of the window is at `at`.
@@ -282,7 +286,7 @@ fn follow() {
         return; // a photo stays as it is
     }
     let full = screen();
-    PICTURES.with_borrow(|all| all.iter().for_each(|(window, thumb)| place(full, *window, *thumb)));
+    PICTURES.with_borrow(|all| all.iter().for_each(|(window, thumb, patch)| place(full, *window, *thumb, *patch)));
 }
 
 /// Gives what can be seen on a screen, from front to back.
@@ -293,7 +297,11 @@ fn look(monitor: usize) -> Option<Scene> {
     }
     let (mut below, mut windows) = (OVER_ALL, Vec::new());
     for one in all_windows() {
-        if !crate::is!(IsWindowVisible, one) || crate::is!(IsIconic, one) || cloak_of(one) != 0 || class_of(one) == "voidtile.curtain" {
+        if !crate::is!(IsWindowVisible, one)
+            || crate::is!(IsIconic, one)
+            || cloak_of(one) != 0
+            || matches!(class_of(one).as_str(), "voidtile.curtain" | "voidtile.lid")
+        {
             continue;
         }
         if extra_style_of(one) & EX_TOP != 0 {
@@ -383,6 +391,7 @@ struct Entrance {
     how: Movement,
     stage: usize,
     thumb: usize,
+    patch: Patch,
     full: Rect,
     from: Rect,
     /// How many pictures of it there were before anything moved.
@@ -427,16 +436,20 @@ impl Entrance {
         call!(SetWindowPos, stage, below, 0, 0, 0, 0, POS_NO_ACTIVATE);
         _ = STAGES.lock().map(|mut all| all.push(stage));
         let (from, thumb) = (how.entrance(seen_rect(window), full), register_picture(stage, window));
-        Entrance { window, how, stage, thumb, full, from, shown: 0, began: Instant::now(), there: None, after: 0 }
+        Entrance { window, how, stage, thumb, patch: Patch::default(), full, from, shown: 0, began: Instant::now(), there: None, after: 0 }
     }
 
-    fn show(&self, at: Rect, strong: f64) {
+    fn show(&mut self, at: Rect, strong: f64) {
+        if !self.patch.is_there() {
+            self.patch = patch(self.stage, self.window); // they may be found only now
+        }
         // A window can't be partly over the edge of the screen without being on
         // the next one, so it ends there.
         let full = self.full;
         let part = Rect::new(at.left.max(full.left), at.top.max(full.top), at.right.min(full.right), at.bottom.min(full.bottom));
         call!(SetLayeredWindowAttributes, self.stage, 0, (strong.clamp(0.0, 1.0) * 255.0) as u32, 2);
         place_picture(self.thumb, from_corner(part, sized(self.window, self.thumb, at)), Rect::default(), 1.0);
+        self.patch.place(self.window, from_corner(part, at), 1.0);
         if !part.is_empty() {
             call!(SetWindowPos, self.stage, 0, part.left, part.top, part.width(), part.height(), POS_NO_ORDER | POS_NO_ACTIVATE | POS_SHOW);
         }
@@ -491,6 +504,7 @@ impl Entrance {
         call!(ShowWindow, self.stage, SW_HIDE);
         _ = STAGES.lock().map(|mut all| all.retain(|one| *one != self.stage));
         drop_picture(self.thumb);
+        self.patch.end();
         call!(DestroyWindow, self.stage);
         tell(MSG_ARM, self.window, 0); // it belongs to the pictures now
     }

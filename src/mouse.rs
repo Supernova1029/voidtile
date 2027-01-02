@@ -165,7 +165,8 @@ fn opposite(side: Side) -> Side {
 
 impl Manager {
     pub fn grab(&self, at: Point, resize: bool) {
-        let Some(t) = self.find(window_at(at)) else { return };
+        let under = window_at(at);
+        let Some(t) = self.find(under).or_else(|| self.under_lid(under)) else { return };
         if self.paused.get() || !self.on(&t) || t.whole.get() || t.full() || t.is_zoomed() {
             return;
         }

@@ -7,6 +7,7 @@ use crate::app::*;
 use crate::canvas::paint;
 use crate::desk::*;
 use crate::layout::{Point, Rect};
+use crate::lids::{patch, Patch};
 use crate::manager::*;
 use crate::motion::{between, Movement};
 use crate::special::stacked;
@@ -49,6 +50,8 @@ pub struct Slider {
 /// The live picture of a window.
 struct LivePicture {
     thumb: usize,
+    /// Hides its buttons.
+    patch: Patch,
     tile: Rc<Tile>,
     /// It doesn't move.
     stays: bool,
@@ -163,6 +166,7 @@ impl Slider {
                     at = between(one.was, slot, part); // the others make room, or get it back
                 }
             }
+            let sight = at;
             if one.whole {
                 at = Rect::new(
                     at.left + outer.left - seen.left,
@@ -186,7 +190,9 @@ impl Slider {
                 kind => kind.way,
             };
             let by = (moving * far as f64 * way as f64) as i32;
-            self.show(one.thumb, if how.vertical { moved(at, 0, by) } else { moved(at, by, 0) }, Rect::default(), strong);
+            let go = |r: Rect| if how.vertical { moved(r, 0, by) } else { moved(r, by, 0) };
+            self.show(one.thumb, go(at), Rect::default(), strong);
+            one.patch.place(one.tile.window, moved(go(sight), -self.area.left, -self.area.top), strong);
         }
     }
 }
@@ -246,7 +252,8 @@ impl Manager {
             let thumb = s.register(t.window);
             let outer = outer_rect(t.window);
             let whole = thumb != 0 && picture_size(thumb) == Point { x: outer.width(), y: outer.height() };
-            s.pictures.push(LivePicture { thumb, tile: t.clone(), stays: self.on(t) && !comes, comes, whole, was: seen_rect(t.window) });
+            let patch = if thumb == 0 { Patch::default() } else { patch(window, t.window) };
+            s.pictures.push(LivePicture { thumb, patch, tile: t.clone(), stays: self.on(t) && !comes, comes, whole, was: seen_rect(t.window) });
         }
         let s = Rc::new(s);
         self.slide.replace(Some(s.clone()));
@@ -343,6 +350,7 @@ impl Manager {
         s.over.store(true, Relaxed);
         for one in &s.pictures {
             drop_picture(one.thumb);
+            one.patch.end();
             if self.on(&one.tile) {
                 set_attribute(one.tile.window, NO_FADING, 0); // the others when they are back
             }

@@ -18,7 +18,7 @@ use crate::tree::{anew, Id, Leaf, Tree, GOOD_ENOUGH};
 use crate::veil::{self, Veil};
 use crate::win32::*;
 use crate::words::Done;
-use crate::{call, guest, is};
+use crate::{call, guest, is, lids};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -229,6 +229,8 @@ impl Manager {
                     veil::set_veiled(t.window, false); // another one may get its number
                 }
                 t.trim.drop_pieces();
+                t.lid.open();
+                lids::forget(t.window);
                 changed = true;
             }
             stays
@@ -294,6 +296,7 @@ impl Manager {
             return true;
         }
         self.tiles.borrow_mut().push(t.clone());
+        self.lid_early(&t);
         if !self.on(&t) {
             self.away(&t, true);
             self.ask(&t, SW_HIDE);

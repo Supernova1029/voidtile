@@ -24,6 +24,7 @@ mod launcher;
 mod layout;
 #[cfg(test)]
 mod layout_test;
+mod lids;
 mod listen;
 mod lists;
 mod look;

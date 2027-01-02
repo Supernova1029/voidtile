@@ -115,7 +115,7 @@ procs! {
         SystemParametersInfoW TrackMouseEvent TrackPopupMenu TranslateMessage UnhookWindowsHookEx UnhookWinEvent UnregisterHotKey UpdateLayeredWindow
         UpdateLayeredWindowIndirect UpdateWindow WindowFromPoint;
     "gdi32.dll":
-        AddFontResourceExW BitBlt CreateCompatibleDC CreateDIBSection CreateFontW DeleteDC DeleteObject GdiFlush GetDIBits GetObjectW
+        AddFontResourceExW BitBlt CreateCompatibleDC CreateDIBSection CreateFontW DeleteDC DeleteObject GdiFlush GetDIBits GetObjectW GetPixel
         GetTextExtentPoint32W RemoveFontResourceExW SelectObject SetBkMode SetTextColor TextOutW;
     "kernel32.dll":
         AttachConsole CloseHandle ConnectNamedPipe CreateEventW CreateNamedPipeW GetProcessHeap HeapCompact CreateMutexW FindCloseChangeNotification FindFirstChangeNotificationW FindNextChangeNotification GetDiskFreeSpaceExW DeviceIoControl

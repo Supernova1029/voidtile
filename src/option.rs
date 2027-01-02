@@ -51,6 +51,7 @@ pub const OPTIONS: &[Choice] = &[
     slider("Gaps at the edge", "general.gaps_out", 0, 80, "", |c| c.gaps_out.to_string()),
     choice("Use a window when", "general.follow_mouse", &["Clicked", "The mouse is over it"], &["false", "true"], |c| c.follow_mouse.to_string()),
     choice("Coloured border", "general.border", &["On", "Off"], &["true", "false"], |c| c.border.to_string()),
+    choice("Buttons in titles", "general.title_buttons", &["Shown", "Hidden"], &["true", "false"], |c| c.title_buttons.to_string()),
     choice("Animations", "animations.enabled", &["On", "Off"], &["true", "false"], |c| c.motion.to_string()),
     choice("Desktop icons", "general.desktop_icons", &["Hidden", "Shown"], &["false", "true"], |c| c.icons.to_string()),
     choice("Start, Alt+Tab and the like", "general.replace", &["Ours", "Windows"], &["all", "none"], |c| c.replaced()),

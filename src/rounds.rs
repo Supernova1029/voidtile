@@ -46,6 +46,7 @@ fn spots(r: Rect, size: i32) -> [Place; 4] {
 impl Manager {
     /// Puts the pieces where they belong. It is quick if nothing changed.
     pub fn trims(&self) {
+        self.lids();
         let c = self.config();
         let radius = scaled(c.corner);
         let size = radius + 1;
@@ -96,7 +97,7 @@ impl Manager {
                 t.trim.at.set(slot);
                 t.trim.colour.set(colour);
             }
-            t.trim.follow(t.window);
+            t.trim.follow(t.window, t.lid.window());
         }
         if !missing.is_empty() {
             fetch(missing, size);
@@ -107,6 +108,7 @@ impl Manager {
     pub fn arrived(&self) {
         let found = FOUND.lock().map(|mut found| std::mem::take(&mut *found)).unwrap_or_default();
         if found.is_empty() {
+            self.lids(); // it was about the buttons of a window
             return;
         }
         {
@@ -189,21 +191,23 @@ impl Trim {
 
     /// Keeps the pieces right over their window, and under everything that lies
     /// over it.
-    fn follow(&self, window: usize) {
-        let ours = |one: usize| self.pieces.iter().any(|piece| piece.get() == one);
+    pub fn follow(&self, window: usize, lid: usize) {
+        // The last one is on top: the corners lie over the lid too.
+        let all: Vec<usize> = std::iter::once(lid).chain(self.pieces.iter().map(Cell::get)).filter(|one| *one != 0).collect();
+        let ours = |one: usize| all.contains(&one);
         let (mut over, mut count) = (call!(GetWindow, window, 3), 0);
         while over != 0 && ours(over) {
             over = call!(GetWindow, over, 3);
             count += 1;
         }
-        if count == self.pieces.len() {
+        if count == all.len() {
             return;
         }
         if over != 0 && extra_style_of(over) & EX_TOP != 0 {
             over = FIRST; // it is the first of the normal ones
         }
-        for one in &self.pieces {
-            put_after(one.get(), over, 0);
+        for one in all {
+            put_after(one, over, 0);
         }
     }
 }

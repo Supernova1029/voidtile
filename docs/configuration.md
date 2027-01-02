@@ -65,6 +65,7 @@ bind = $mod, Q, killactive # a shortcut
 | `layout` | `dwindle` | `dwindle` or `follow`, see below |
 | `replace` | `all` | Which parts of Windows we have our own for, see [In the place of Windows](#in-the-place-of-windows) |
 | `terminal` | `powershell` | What `Win+T` opens: `powershell`, `cmd`, or a command such as `wt.exe -p Ubuntu`. The first two open in Windows Terminal if you have it |
+| `title_buttons` | `true` | `false`: hide minimize, maximize and close at the top right of windows. See [below](#windows-without-buttons) |
 | `desktop_icons` | `false` | `true`: show the shortcuts on the wallpaper. They are only hidden, and come back when you quit |
 | `gaps_in` | `8` | Space between windows, 0 to 200 |
 | `gaps_out` | `10` | Space around the edge of the screen, 0 to 200 |
@@ -95,6 +96,24 @@ use in two. Going to another window doesn't move anything.
   places. Near an edge it goes on that side.
 
 **`follow`** is our own: the window in use grows, see the next part.
+
+### Windows without buttons
+
+With `title_buttons = false`, minimize, maximize and close at the top right of
+windows can't be seen or clicked. Use `Win+Q` to close a window and `Win+F` for
+the whole screen. The rest of the title stays, because many programs have their
+tabs there. When voidtile quits, the buttons are back.
+
+Most programs tell where their buttons are. For one that doesn't, say how wide
+and high that corner is, in pixels:
+
+```ini
+general {
+    title_buttons = false
+}
+
+app_buttons = discord, 106 32
+```
 
 Windows never lie on top of each other. Some programs can't get very small:
 Discord needs a width of 816. They get what they need. If there is no room for
@@ -554,7 +573,7 @@ a `setting` but with a `click` leads somewhere else, and has an arrow at the end
 
 **Of voidtile.** They are written to `voidtile.conf`: `general.layout`,
 `general.gaps_in`, `general.gaps_out`, `general.follow_mouse`, `general.border`,
-`general.desktop_icons`, `general.replace`, `general.terminal`, `general.scale`,
+`general.title_buttons`, `general.desktop_icons`, `general.replace`, `general.terminal`, `general.scale`,
 `follow.size`, `follow.delay`, `animations.enabled`, `animations.duration`,
 `bar.mode`, `bar.position`, `bar.size`, `frame.size`, `frame.rounding`,
 `messages.duration`, `colors.source`, and `colors.now`: light or dark.

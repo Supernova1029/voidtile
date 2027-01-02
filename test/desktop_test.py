@@ -14,7 +14,7 @@ here = pathlib.Path(__file__).resolve().parent
 exe = pathlib.Path(os.environ.get("VOIDTILE_EXE", here.parent / "target" / "release" / "voidtile.exe"))
 pictures = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-PARTS = ("tiling", "fresh", "early", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "guest", "guest2", "whole", "dwindle", "game", "game2", "before", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "talk", "panels", "panels2", "random1", "random2", "random3", "random4")
+PARTS = ("tiling", "fresh", "early", "lids", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "guest", "guest2", "whole", "dwindle", "game", "game2", "before", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "talk", "panels", "panels2", "random1", "random2", "random3", "random4")
 if len(sys.argv) < 3:
     where = str(pictures) if pictures else ""
     # Not all at once: with too many desktops Windows itself gets slow. The long ones go first.
@@ -480,6 +480,57 @@ def test_own():
     did.unlink(missing_ok=True)
     user.PostMessageW(bar(), 0x0202, 0, middle | 18)
     check("without ours it is that of Windows", said("startmenu") and not panel("start"))
+
+
+def test_lids():
+    """The buttons at the top right of windows are hidden."""
+    def lids():
+        found = []
+        h = None
+        while h := user.FindWindowExW(None, h, "voidtile.lid", None):
+            if user.IsWindowVisible(h):
+                found.append((outer(h), h))
+        return sorted(found)
+
+    def right():  # each lies over the corner of its window, and right over it in the order
+        on = [n for n in all_ if user.IsWindowVisible(all_[n]) and not user.IsIconic(all_[n])]
+        every = lids()
+        for n in on:
+            r = seen(all_[n])
+            mine = [h for at, h in every if at[2] == r[2] - 1 and at[1] == r[1] + 1 and 40 < at[2] - at[0] < 200 and 15 < at[3] - at[1] < 60]
+            if len(mine) != 1 or not above(mine[0], all_[n]):
+                return False
+        return len(every) == len(on)
+
+    state_ = lambda: (lids(), places())
+    write(settings_text.replace("general {", "general {\n    title_buttons = false", 1))
+    run()
+    check("the buttons of each window are covered", wait(right), state_())
+    front("A")
+    time.sleep(0.4)
+    a, c = seen(all_["A"]), [h for at, h in lids() if at[2] == seen(all_["C"])[2] - 1 and at[1] == seen(all_["C"])[1] + 1]
+    user.PostMessageW(c[0], 0x0201, 1, 5 << 16 | 5)
+    time.sleep(0.3)
+    key("resizeactive, 0 -40")
+    check("a click there uses the window, and the covers go along", wait(lambda: seen(all_["C"])[3] - seen(all_["C"])[1] != a[3] - a[1] and apart() and right()), state_())
+    user.ShowWindow(all_["B"], 6)
+    check("a minimized one has none", wait(lambda: len(lids()) == 2 and right()), state_())
+    key("SUPER, B")
+    check("and gets it back", wait(lambda: len(lids()) == 3 and right()), state_())
+    key("SUPER, 2, workspace")
+    check("none stays when the workspace changes", wait(lambda: not lids()), state_())
+    key("SUPER, 1, workspace")
+    check("and they come again", wait(lambda: len(lids()) == 3 and right()), state_())
+    front("B")
+    time.sleep(0.3)
+    key("SUPER, Q, killactive")
+    wait(lambda: "B" not in windows())
+    all_.pop("B")
+    check("a closed one takes it along", wait(lambda: len(lids()) == 2 and right()), state_())
+    write(read().replace("title_buttons = false", "title_buttons = true"))
+    check("the setting brings the buttons back", wait(lambda: not lids()), state_())
+    write(read().replace("title_buttons = true", "title_buttons = false"))
+    check("and hides them again", wait(lambda: len(lids()) == 2 and right()), state_())
 
 
 def test_early():
@@ -1870,6 +1921,8 @@ def test_tray():
     user.PostMessageW(icon(), 0x8001, 0, 0)
     check("also when that one isn't over all others", wait(lambda: said("icon").count("taskbar 1 3 11 22 33 44") == 2) and user.IsWindow(main()), said("icon"))
     user.SetWindowPos(theirs, -1, 0, 0, 0, 0, 0x13)
+    front("B")  # then ours goes before it again
+    check("ours comes first again", wait(lambda: user.FindWindowW("Shell_TrayWnd", None) == ours()))
     r, at = outer(bar()), [int(n) for n in said("icon").split("place ")[1].split("\n")[0].split()]
     check("and where its icon is", r[0] < at[0] < at[2] < r[2] and r[1] <= at[1] < at[3] <= r[3], (at, r))
     picture(bar(), "tray.png")
