@@ -77,8 +77,7 @@ impl Manager {
             return;
         }
         let workspace = if self.special.get() != 0 { self.special.get() } else { self.workspace.get() };
-        let home = self.home(&exe, &title);
-        if home != 0 && home != workspace {
+        if self.for_new(&exe, &title) != workspace {
             // Nobody should see it before it goes there.
             self.awaited.borrow_mut().insert(window);
             await_window(window, Rect::default());

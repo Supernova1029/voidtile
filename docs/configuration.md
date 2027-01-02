@@ -807,6 +807,10 @@ to the special workspace, wherever they are.
 
 It goes away when you press the key again, click beside it, or go to another
 window. Without a `special` line it starts empty, and what you open goes there.
+With one, it is only for the programs that it names: others that you open while
+you see it, such as a game from Steam, go to the normal workspace.
+To have a program always open there, also add
+`windowrule = workspace special:chat, exe:discord.exe`.
 `movetoworkspace, special:chat` takes the window in use there.
 
 To use the Windows key for everything, as in Hyprland, change the first line to

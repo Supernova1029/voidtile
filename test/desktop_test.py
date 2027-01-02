@@ -1137,7 +1137,7 @@ def test_mouse():
 
 def test_special():
     extra = ["bind = SUPER, G, togglespecialworkspace, other", "bind = SUPER, X, workspace, +1", "bind = SUPER, H, movetoworkspace, 1"]
-    lines = settings_text.replace("special = chat, exe:discord.exe, Discord", "special = chat, title:FWTEST B\nspecial = other, title:nobody, Some Program")
+    lines = settings_text.replace("special = chat, exe:discord.exe, Discord", "special = chat, title:FWTEST B\nspecial = other, title:nobody, Some Program\nspecial = late, title:FWTEST E\nwindowrule = workspace special:late, title:FWTEST E")
     write(lines + "\n" + "\n".join(extra) + "\n")
     BINDS.extend(extra)
     wm = run()
@@ -1186,6 +1186,26 @@ def test_special():
     check("an empty one stays open", wait(behind) and not time.sleep(1.2) and behind())
     key("togglespecialworkspace, other")
     check("until its key", wait(lambda: not behind()))
+    key("SUPER, 1, workspace")
+    time.sleep(0.6)
+    late = folder / "late.py"
+    late.write_text(LATE, encoding="utf-8")
+    newest = lambda n: next((h for name, h in windows().items() if name.startswith(n)), None)
+    at_ = lambda h: seen(h) if h and user.IsWindowVisible(h) else None
+    for name, title in (("normal one", "D"), ("one of its own", "E")):
+        if name == "normal one":  # while the chat is open
+            key("togglespecialworkspace, chat")
+            wait(behind)
+            time.sleep(1)
+        opened.append(start(python, late, f"FWTEST {title}", 0.1))
+        wait(lambda: newest(title), 15)
+        user.PostMessageW(main(), 0x8004, 0, newest(title))
+        if name == "normal one":
+            check("another program doesn't join the chat", wait(lambda: (r := at_(newest("D"))) and r[0] in (10, 804) and not behind()), (at_(newest("D")), places()))
+        else:
+            check("one that lives in a special one opens there", wait(lambda: behind() and at_(newest("E")) == (40, 40, 1560, 812)), (at_(newest("E")), places()))
+        kernel.TerminateProcess(opened[-1].process, 1)
+        time.sleep(0.8)
     import random
     pick = random.Random(int(os.environ.get("SEED", "5")))
     for _ in range(40):  # everything at once

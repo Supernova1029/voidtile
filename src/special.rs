@@ -52,6 +52,23 @@ impl Manager {
         c.lives.iter().find(|one| one.which.fits(exe, title) && !self.paused.get()).map_or(0, |one| self.number(&one.workspace))
     }
 
+    /// Gives the workspace for a new window. If the settings say which programs
+    /// live in the special one, others don't join them there: a game that was
+    /// started from there opens in the normal one.
+    pub fn for_new(&self, exe: &str, title: &str) -> i32 {
+        let (home, special) = (self.home(exe, title), self.special.get());
+        if home != 0 {
+            return home;
+        }
+        let name = self.specials.borrow().get((special - FIRST_SPECIAL).max(0) as usize).cloned();
+        let taken = self.config().belong.iter().any(|one| Some(&one.name) == name.as_ref());
+        if special == 0 || taken {
+            self.workspace.get()
+        } else {
+            special
+        }
+    }
+
     /// Tells whether the user goes along with a new window to its workspace.
     pub fn follows(&self, exe: &str, title: &str) -> bool {
         self.ready.get() && self.config().lives.iter().find(|one| one.which.fits(exe, title)).is_some_and(|one| !one.silent)

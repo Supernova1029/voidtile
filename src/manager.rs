@@ -259,11 +259,7 @@ impl Manager {
             self.skip.borrow_mut().insert(window);
             return false;
         }
-        let workspace = match (self.home(&exe, &title), self.special.get()) {
-            (0, 0) => self.workspace.get(),
-            (0, special) => special,
-            (home, _) => home,
-        };
+        let workspace = self.for_new(&exe, &title);
         let t = Tile { window, process, exe: exe.into(), title: RefCell::new(title.into()), ..Tile::default() };
         t.workspace.set(workspace);
         t.used.set(used);
