@@ -76,6 +76,7 @@ To stop, press `Ctrl+Alt+Backspace`, or right-click the bar.
 | Ctrl+Alt+J | above each other instead of beside, or back |
 | Ctrl+Alt+V | let this window float, or not |
 | Win+Q or Ctrl+Alt+Q | close the window |
+| Win+B | bring back a minimized window. Or click its button on the bar |
 | Ctrl+Alt+P | pause |
 | Ctrl+Alt+S | settings |
 | **Ctrl+Alt+Backspace** | **put everything back and quit** |

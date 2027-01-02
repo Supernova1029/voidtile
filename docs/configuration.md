@@ -274,7 +274,7 @@ item hello {
     click = exec, notepad.exe
 }
 bar {
-    left = start, workspaces, windows    # with buttons for windows
+    left = start, workspaces, windows    # with buttons for minimized windows
     center = hello
     right = cpu, ram, volume, clock
 }
@@ -727,6 +727,7 @@ away.
 | `centerwindow` | | Put a floating window in the middle | |
 | `togglesplit` | | Put it above or below its neighbour instead of beside, or back | Ctrl+Alt+J |
 | `killactive` | | Close the window | Win+Q, Ctrl+Alt+Q |
+| `unminimize` | | Bring back the window that you minimized last. If there is none here, then one of another workspace | Win+B |
 | `togglefloating` | | Take the window out of the tiling, or put it back | Ctrl+Alt+V |
 | `pause` | | Stop moving windows, or continue | Ctrl+Alt+P |
 | `settings` | | Open the settings window | Ctrl+Alt+S |

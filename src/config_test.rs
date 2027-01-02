@@ -19,7 +19,7 @@ fn temporary(name: &str) -> PathBuf {
 fn defaults() {
     let c = parse(DEFAULT);
     assert_eq!(problems(&c), Vec::<String>::new());
-    assert_eq!((c.gaps_in, c.share, c.active, c.clock.as_str(), c.left.len(), c.binds.len(), c.grabs.len()), (8, 0.68, 0xff9a4c, "%H:%M", 2, 63, 2));
+    assert_eq!((c.gaps_in, c.share, c.active, c.clock.as_str(), c.left.len(), c.binds.len(), c.grabs.len()), (8, 0.68, 0xff9a4c, "%H:%M", 3, 64, 2));
     let b = &c.binds[4];
     assert_eq!((b.mods, b.key, b.action, b.more.as_str()), (7, 0x25, "movewindow", "l"));
     let empty = parse("");

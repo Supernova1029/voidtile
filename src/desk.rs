@@ -228,6 +228,9 @@ pub fn plain(window: usize) {
     set_attribute(window, NO_FADING, 0);
 }
 
+/// A key, or with kind 0 the mouse. Every byte needs a name here: for the mouse,
+/// the place of `unused` says which buttons go down. When that was a hole between
+/// two fields, Windows got what was there by chance, and held buttons down.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Input {
@@ -243,8 +246,11 @@ pub struct KeyPress {
     pub scan: u16,
     pub flags: u32,
     pub time: u32,
+    unused: u32,
     pub extra: usize,
 }
+
+const _: () = assert!(std::mem::offset_of!(KeyPress, unused) == 12 && std::mem::offset_of!(KeyPress, extra) == 16 && size_of::<KeyPress>() == 24);
 
 impl Input {
     pub fn key(key: u16, up: bool) -> Input {

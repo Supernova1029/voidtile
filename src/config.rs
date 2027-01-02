@@ -330,6 +330,7 @@ pub const ACTIONS: &[&str] = &[
     "switch",
     "run",
     "focuswindow",
+    "unminimize",
 ];
 
 /// What can happen, whether that is about a window, and whether it has a value.
@@ -1379,6 +1380,7 @@ const OLD_DEFAULTS: &[u64] = &[
     0x5978e37b5b170a99,
     0x95d2638634a17455,
     0x52617806a0236e41,
+    0xa667c94b06f17a0f,
 ];
 
 /// Gives a file that nobody changed what is new. What an installer put at the

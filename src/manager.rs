@@ -1117,6 +1117,20 @@ impl Manager {
         Ok(())
     }
 
+    /// Brings back the window that the user minimized, the last used one first. If
+    /// there is none here, then one of another workspace.
+    fn unminimize(&self) -> Done {
+        let mut all = self.list();
+        all.retain(|t| t.is_iconic() && !t.waiting.get() && !t.lent.get());
+        all.sort_by_key(|t| (!self.on(t), -t.used.get()));
+        let t = all.first().ok_or("No window is minimized.")?;
+        if !self.on(t) {
+            self.go_to(t.workspace.get());
+        }
+        activate(t.window);
+        Ok(())
+    }
+
     /// Carries out the action of a shortcut, as far as it is about windows: about
     /// the one in use, if no other is given.
     pub fn act(&self, action: &str, more: &str, target: Option<&Tile>) -> Done {
@@ -1124,6 +1138,7 @@ impl Manager {
             "workspace" => self.switch_to(more),
             "togglespecialworkspace" => self.toggle_special(if more.is_empty() { "special" } else { more }),
             "focuswindow" => return self.focus(more),
+            "unminimize" => return self.unminimize(),
             _ => {
                 let front = if target.is_none() { self.find(in_front()).filter(|t| self.on(t)) } else { None };
                 let t = target.or(front.as_deref()).ok_or("No window is in use.")?;

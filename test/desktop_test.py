@@ -490,16 +490,27 @@ def test_bar():
     front("A")
     wait(lambda: biggest() == "A")
     along = lambda done: any(user.PostMessageW(bar(), 0x0202, 0, (r[3] - r[1]) // 2 << 16 | x) and (time.sleep(0.12) or done()) for x in range(60, 800, 20))
-    check("there are no buttons for windows", not along(lambda: biggest() != "A"))
-    write(read().replace("left = start, workspaces", "left = start, workspaces, windows"))
-    time.sleep(0.8)
-    check("with them, those that you see have none", not along(lambda: biggest() != "A"))
+    check("windows that you see have no button", not along(lambda: biggest() != "A"))
     user.ShowWindow(all_["C"], 6)
     check("minimizing makes room", wait(lambda: area("A") + area("B") > 0.95 * 1580 * 832), places())
     time.sleep(0.3)
     picture(bar(), "bar-hidden.png")
     along(lambda: not user.IsIconic(all_["C"]))
     check("a minimized one comes back from the bar", wait(lambda: not user.IsIconic(all_["C"]) and apart()), places())
+    for name in "BC":
+        front(name)
+        time.sleep(0.2)
+        user.ShowWindow(all_[name], 6)
+        time.sleep(0.3)
+    key("SUPER, B")
+    check("Win+B brings back the last one", wait(lambda: not user.IsIconic(all_["C"]) and area("A") + area("C") > 0.95 * 1580 * 832) and user.IsIconic(all_["B"]), places())
+    key("SUPER, 2")
+    time.sleep(0.5)
+    key("SUPER, B")
+    check("also from another workspace", wait(lambda: not user.IsIconic(all_["B"]) and apart()), places())
+    key("SUPER, B")
+    time.sleep(0.3)
+    check("with none minimized, nothing happens", apart() and not any(user.IsIconic(w) for w in all_.values()), places())
     settings_text_all = read() + "\nitem windows {\n    show = all\n}\n"
     write(settings_text_all)
     time.sleep(0.8)
@@ -937,6 +948,8 @@ def test_look():
             key(f"SUPER SHIFT, {to}, movetoworkspace")
             time.sleep(0.3)
         key("SUPER, 3, workspace")
+    for n in os.environ.get("LOOK_MINIMIZED", ""):
+        user.ShowWindow(all_[n], 6)
     time.sleep(1.5)
     screen("look-0.png")
     for name in os.environ.get("LOOK_LIST", "").split():
@@ -1047,7 +1060,7 @@ def test_mouse():
 
 
 def test_special():
-    extra = ["bind = SUPER, B, togglespecialworkspace, other", "bind = SUPER, X, workspace, +1", "bind = SUPER, H, movetoworkspace, 1"]
+    extra = ["bind = SUPER, G, togglespecialworkspace, other", "bind = SUPER, X, workspace, +1", "bind = SUPER, H, movetoworkspace, 1"]
     lines = settings_text.replace("special = chat, exe:discord.exe, Discord", "special = chat, title:FWTEST B\nspecial = other, title:nobody, Some Program")
     write(lines + "\n" + "\n".join(extra) + "\n")
     BINDS.extend(extra)
@@ -1129,7 +1142,7 @@ panel other {
     width = 500
     row = other
 }
-bind = SUPER, B, panel, player
+bind = SUPER, G, panel, player
 bind = SUPER, Z, panel, other
 """
 
