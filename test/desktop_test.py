@@ -14,7 +14,7 @@ here = pathlib.Path(__file__).resolve().parent
 exe = pathlib.Path(os.environ.get("VOIDTILE_EXE", here.parent / "target" / "release" / "voidtile.exe"))
 pictures = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-PARTS = ("tiling", "fresh", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "guest", "guest2", "whole", "dwindle", "game", "game2", "before", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "talk", "panels", "panels2", "random1", "random2", "random3", "random4")
+PARTS = ("tiling", "fresh", "early", "bar", "settings", "ending", "crowd", "crowd2", "spaces", "special", "guest", "guest2", "whole", "dwindle", "game", "game2", "before", "leave", "mouse", "glide", "race", "files", "stubborn", "shutdown", "own", "options", "toggle", "tray", "quick", "shell", "talk", "panels", "panels2", "random1", "random2", "random3", "random4")
 if len(sys.argv) < 3:
     where = str(pictures) if pictures else ""
     # Not all at once: with too many desktops Windows itself gets slow. The long ones go first.
@@ -480,6 +480,31 @@ def test_own():
     did.unlink(missing_ok=True)
     user.PostMessageW(bar(), 0x0202, 0, middle | 18)
     check("without ours it is that of Windows", said("startmenu") and not panel("start"))
+
+
+def test_early():
+    """Windows that were minimized before it started."""
+    user.ShowWindow(all_["B"], 3)
+    time.sleep(0.2)
+    for n in "BC":
+        user.ShowWindow(all_[n], 6)
+    time.sleep(0.4)
+    opened.append(start(exe, "-config", conf))
+    check("starts", wait(main) and wait(bar))
+    check("the one that can be seen gets the room", wait(lambda: area("A") > 0.95 * 1580 * 832), places())
+    time.sleep(0.5)
+    check("minimized ones stay so", user.IsIconic(all_["B"]) and user.IsIconic(all_["C"]))
+    picture(bar(), "bar-early.png")
+    r = outer(bar())
+    for x in range(60, 800, 20):
+        user.PostMessageW(bar(), 0x0202, 0, (r[3] - r[1]) // 2 << 16 | x)
+        time.sleep(0.12)
+        if not all(user.IsIconic(all_[n]) for n in "BC"):
+            break
+    check("one comes back from the bar, beside the other", wait(lambda: sum(not user.IsIconic(all_[n]) for n in "BC") == 1 and sum(area(n) for n in "ABC" if not user.IsIconic(all_[n])) > 0.95 * 1580 * 832), places())
+    key("SUPER, B")
+    check("and Win+B brings the last one", wait(lambda: sum(area(n) for n in "ABC") > 0.95 * 1580 * 832 and apart()), places())
+    check("none is maximized", not any(user.IsZoomed(w) for w in all_.values()))
 
 
 def test_bar():
