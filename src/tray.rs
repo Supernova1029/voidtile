@@ -118,6 +118,11 @@ pub fn aside<T>(work: impl FnOnce() -> T) -> T {
     }
     let real = real_taskbar();
     put_after(ours, if real == 0 { LAST } else { real }, 0); // see layer
+    if find_window("Shell_TrayWnd") == ours {
+        // That one isn't over all windows now, and ours doesn't follow it there. What
+        // is asked would come to us.
+        put_after(ours, LAST, 0);
+    }
     let answer = work();
     put_after(ours, OVER_ALL, 0);
     answer

@@ -114,12 +114,32 @@ fn write_crash(why: &str) {
     }
 }
 
+/// About how large the program is, in bytes.
+const CODE_SIZE: usize = 0x180000;
+
 /// Is for what isn't a mistake that Rust notices, but one that Windows does.
 extern "system" fn broken(why: *const *const [usize; 3]) -> i32 {
     // SAFETY: Windows gives the address of a record that begins with the number of
     // the mistake, and has the place in the program as its third part.
     let [code, _, at] = unsafe { **why };
-    write_crash(&format!("Windows stopped this with {:x} at {:+x}", code as u32, at as isize - call!(GetModuleHandleW, 0) as isize));
+    let base = call!(GetModuleHandleW, 0);
+    let mut text = format!("Windows stopped this with {:x} at {:+x}", code as u32, at as isize - base as isize);
+    // The places in the program that are still noted on the stack tell how it got
+    // there.
+    let end: usize;
+    // SAFETY: Windows keeps the end of the stack of each thread there.
+    unsafe { std::arch::asm!("mov {}, gs:[8]", out(reg) end, options(nostack, readonly)) };
+    let (mut at, mut found) = (&raw const base, 0);
+    while (at as usize) < end && found < 200 {
+        // SAFETY: It is within the stack.
+        let one = unsafe { at.read_volatile() };
+        if (base + 0x1000..base + CODE_SIZE).contains(&one) {
+            text += &format!(" {:+x}", one - base);
+            found += 1;
+        }
+        at = at.wrapping_add(1);
+    }
+    write_crash(&text);
     0 // and now it ends as usual
 }
 

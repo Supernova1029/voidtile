@@ -4,6 +4,7 @@ use crate::layout::Rect;
 use crate::tray;
 use crate::win32::*;
 use crate::{call, is};
+use std::cell::Cell;
 
 #[repr(C)]
 #[derive(Default)]
@@ -17,8 +18,16 @@ pub struct AppBar {
 }
 
 pub fn app_bar_message(id: u32, data: &mut AppBar) -> usize {
+    thread_local! {
+        static ASKING: Cell<bool> = const { Cell::new(false) };
+    }
+    if ASKING.replace(true) {
+        return 0; // the question came to us, and it would again
+    }
     data.size = size_of::<AppBar>() as u32;
-    tray::aside(|| call!(SHAppBarMessage, id, data))
+    let answer = tray::aside(|| call!(SHAppBarMessage, id, data));
+    ASKING.set(false);
+    answer
 }
 
 /// The next window with a name, without the ones before.

@@ -1826,6 +1826,12 @@ def test_tray():
     user.PostMessageW(icon(), 0x8001, 0, 0)
     check("a program can still ask where the taskbar is", wait(lambda: "taskbar 1 3 11 22 33 44" in said("icon")), said("icon"))
     wait(lambda: "place" in said("icon"))
+    theirs = user.FindWindowExW(None, ours(), "Shell_TrayWnd", None)
+    for where in (-2, 1):  # Windows does that when a window covers the screen
+        user.SetWindowPos(theirs, where, 0, 0, 0, 0, 0x13)
+    user.PostMessageW(icon(), 0x8001, 0, 0)
+    check("also when that one isn't over all others", wait(lambda: said("icon").count("taskbar 1 3 11 22 33 44") == 2) and user.IsWindow(main()), said("icon"))
+    user.SetWindowPos(theirs, -1, 0, 0, 0, 0, 0x13)
     r, at = outer(bar()), [int(n) for n in said("icon").split("place ")[1].split("\n")[0].split()]
     check("and where its icon is", r[0] < at[0] < at[2] < r[2] and r[1] <= at[1] < at[3] <= r[3], (at, r))
     picture(bar(), "tray.png")
